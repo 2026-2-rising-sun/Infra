@@ -1,0 +1,111 @@
+# 비즈니스 지표 합성 데이터 데모 스택.
+# 팀 개발 스택(local/docker-compose.yml, project shoppinglive-local)·kind 클러스터와 완전히 분리한다:
+# 별도 project 이름·포트(127.0.0.1 만)·볼륨. 실행은 run.sh 로 한다(직접 compose 를 부르지 않아도 된다).
+# redis·kafka 는 웹에서 볼 때(run.sh web, profile web)만 띄운다.
+
+name: shoppinglive-business-demo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    # 약 3천만 행 적재·조회용 설정. 기본값(shared_buffers 128MB, max_wal_size 1GB)은 적재 중 checkpoint 가 잦다.
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_wal_size=4GB", "-c", "work_mem=16MB",
+              "-c", "maintenance_work_mem=256MB"]
+    shm_size: 512mb
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: ${DEMO_PG_PASSWORD:-demo-only-password}
+      POSTGRES_DB: demo
+    ports:
+      - "127.0.0.1:${DEMO_PG_PORT:-55432}:5432"
+    volumes:
+      - demo-pg-data:/var/lib/postgresql/data
+    labels:
+      shoppinglive.demo: business
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d demo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${DEMO_GRAFANA_ADMIN_PASSWORD:-demo-admin}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # datasources.yml 의 PostgreSQL 3개가 읽기 전용 sl_grafana_reader 로 붙는다(grafana-reader.sql 이 만든다).
+      GRAFANA_DB_READER_PASSWORD: ${DEMO_READER_PASSWORD:-demo-reader-password}
+    ports:
+      - "127.0.0.1:${DEMO_GRAFANA_PORT:-13300}:3000"
+    volumes:
+      - ./grafana/datasources.yml:/etc/grafana/provisioning/datasources/demo.yml:ro
+      - ./grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/demo.yml:ro
+      # 본 스택과 같은 대시보드 원본을 복사하지 않고 그대로 마운트한다.
+      - ../../observability/local/dashboard-business.json:/var/lib/grafana/dashboards/dashboard-business.json:ro
+      - demo-grafana-data:/var/lib/grafana
+    labels:
+      shoppinglive.demo: business
+
+  redis:
+    profiles: [web]
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:${DEMO_REDIS_PORT:-56390}:6379"
+    labels:
+      shoppinglive.demo: business
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+
+  kafka:
+    profiles: [web]
+    image: apache/kafka:4.0.0
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:${DEMO_KAFKA_PORT:-39192}"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,EXTERNAL://localhost:${DEMO_KAFKA_PORT:-39192}"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+    ports:
+      - "127.0.0.1:${DEMO_KAFKA_PORT:-39192}:${DEMO_KAFKA_PORT:-39192}"
+    labels:
+      shoppinglive.demo: business
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 5s
+      retries: 30
+
+  kafka-init:
+    profiles: [web]
+    image: apache/kafka:4.0.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/init/bootstrap.sh"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
+    volumes:
+      # 토픽 목록은 팀 로컬 스택과 같은 원본을 쓴다.
+      - ../init/kafka:/init:ro
+    labels:
+      shoppinglive.demo: business
+
+volumes:
+  demo-pg-data:
+  demo-grafana-data:

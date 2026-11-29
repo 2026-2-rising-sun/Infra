@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: ShoppingLive (합성 데이터 데모)
+    folder: ShoppingLive Demo
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards
