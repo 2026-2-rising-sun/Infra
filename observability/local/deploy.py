@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """기존 kind에 단일 인스턴스 관측 스택을 생성한다. 기본은 manifest 출력만 한다."""
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -88,7 +89,9 @@ def manifest(args, kubelets=(), ca_bundle=""):
     workload('loki','grafana/loki:3.5.3',[3100],['-config.file=/etc/loki/config.yml'],{'loki.yml':'/etc/loki/config.yml'},storage=True,memory='384Mi')
     workload('tempo','grafana/tempo:2.8.2',[3200,4318],['-config.file=/etc/tempo/config.yml'],{'tempo.yml':'/etc/tempo/config.yml'},storage=True,memory='768Mi',env=[dict(name='GOMEMLIMIT',value='600MiB'),dict(name='GOMAXPROCS',value='2')])
     workload('alloy','grafana/alloy:v1.10.2',[12345,4318],['run','--server.http.listen-addr=0.0.0.0:12345','--storage.path=/data','/etc/alloy/config.alloy'],{'alloy.alloy':'/etc/alloy/config.alloy'},storage=True,memory='192Mi')
-    grafana_env = [dict(name='GF_AUTH_ANONYMOUS_ENABLED',value='true'),dict(name='GF_AUTH_ANONYMOUS_ORG_ROLE',value='Viewer'),dict(name='GF_SECURITY_ADMIN_PASSWORD',valueFrom={'secretKeyRef':{'name':'grafana-admin','key':'password'}})]
+    grafana_env = [dict(name='GF_AUTH_ANONYMOUS_ENABLED',value='true'),dict(name='GF_AUTH_ANONYMOUS_ORG_ROLE',value='Viewer'),dict(name='GF_SECURITY_ADMIN_PASSWORD',valueFrom={'secretKeyRef':{'name':'grafana-admin','key':'password'}}),
+                   # datasources.yml 의 PostgreSQL 3개가 $GRAFANA_DB_READER_PASSWORD 로 읽는다 (읽기 전용 계정 sl_grafana_reader).
+                   dict(name='GRAFANA_DB_READER_PASSWORD',valueFrom={'secretKeyRef':{'name':'grafana-db-reader','key':'password'}})]
     dashboards = {str(p.name):'/var/lib/grafana/dashboards/'+p.name for p in ROOT.glob('dashboard-*.json')}
     workload('grafana','grafana/grafana:12.1.1',[3000],configs={'datasources.yml':'/etc/grafana/provisioning/datasources/local.yml','dashboards.yml':'/etc/grafana/provisioning/dashboards/local.yml',**dashboards},env=grafana_env,storage=True,memory='256Mi')
     workload('redis-exporter','oliver006/redis_exporter:v1.77.0',[9121],[f'--redis.addr=redis://redis.{args.app_namespace}.svc.cluster.local:6379'],memory='64Mi')
@@ -102,12 +105,51 @@ def manifest(args, kubelets=(), ca_bundle=""):
     node['spec'].pop('strategy')
     node['spec']['template']['spec']['tolerations']=[{'operator':'Exists','effect':'NoSchedule'}]
     node['spec']['template']['spec']['containers'][0]['volumeMounts']=[dict(name='host',mountPath='/host',readOnly=True)]
+    # 06 비즈니스 대시보드의 Live 롤업(bi 스키마)을 5분마다 다시 채운다(grafana-rollup.sql). V11 전이라 함수가 없으면 아무것도 하지 않는다.
+    refresh = "DO $bi$ BEGIN IF to_regproc('bi.refresh') IS NOT NULL THEN PERFORM bi.refresh(); END IF; END $bi$"
+    items.append(dict(apiVersion='batch/v1', kind='CronJob', metadata=dict(name='bi-refresh', namespace=ns), spec=dict(
+        schedule='*/5 * * * *', concurrencyPolicy='Forbid', successfulJobsHistoryLimit=1, failedJobsHistoryLimit=1,
+        jobTemplate=dict(spec=dict(backoffLimit=0, activeDeadlineSeconds=240, template=dict(spec=dict(
+            restartPolicy='Never', automountServiceAccountToken=False, containers=[dict(
+                name='bi-refresh', image='postgres:16-alpine', command=['psql', '$(DSN)', '-v', 'ON_ERROR_STOP=1', '-c', refresh],
+                env=[dict(name='DSN', valueFrom={'secretKeyRef': {'name': 'bi-refresh', 'key': 'dsn'}})],
+                resources=dict(requests=dict(cpu='10m', memory='32Mi'), limits=dict(memory='64Mi')))])))))))
     # 외부 공개 없이 로컬 port-forward로만 접근한다. kind 단일 노드의 파일시스템을 관측한다.
     return dict(apiVersion='v1',kind='List',items=items)
 
 
 def secret_exists(args, name):
     return bool(run(args,'get','secret',name,'--ignore-not-found','-o','name'))
+
+
+def secret_value(args, name, key):
+    value=run(args,'get','secret',name,'--ignore-not-found','-o','jsonpath={.data.'+key+'}')
+    return base64.b64decode(value).decode() if value else None
+
+
+def ensure_grafana_reader(args):
+    """Grafana 비즈니스 대시보드의 읽기 전용 DB 계정을 맞춘다.
+
+    권한 SQL 은 매번 다시 적용한다. Postgres 가 emptyDir 로 재생성되거나 DB 가 나중에 생겨도 따라간다.
+    비밀번호는 기존 Secret 값을 재사용하며 출력하거나 명령행에 넣지 않는다.
+    """
+    password=secret_value(args,'grafana-db-reader','password') or secrets.token_hex(24)
+    sql=f"\\set reader_password '{password}'\n"+(ROOT/'grafana-reader.sql').read_text()
+    run(args,'exec','-i','deployment/postgres','--','sh','-c','psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres',data=sql.encode(),namespace=args.app_namespace)
+    create_secret(args,'grafana-db-reader',{'password':password})
+
+
+def ensure_bi_rollup(args):
+    """06 비즈니스 대시보드의 Live 롤업을 (다시) 만들고, 갱신 CronJob 이 쓰는 sl_bi_refresher 접속 정보를 맞춘다.
+
+    ensure_grafana_reader 다음에 부른다(롤업 권한이 읽기 전용 계정을 전제한다). Live V11 전이면 SQL 이 롤업을 만들지 않고
+    계정만 준비하므로, V11 적용 뒤 deploy 를 다시 실행한다. 비밀번호는 기존 Secret 값을 재사용하며 출력하지 않는다.
+    """
+    password=secret_value(args,'bi-refresh','password') or secrets.token_hex(24)
+    sql=(ROOT/'grafana-rollup.sql').read_text()+f"\nALTER ROLE sl_bi_refresher PASSWORD '{password}';\n"
+    run(args,'exec','-i','deployment/postgres','--','sh','-c','psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres',data=sql.encode(),namespace=args.app_namespace)
+    dsn=f'postgresql://sl_bi_refresher:{password}@postgres.{args.app_namespace}.svc.cluster.local:5432/live?sslmode=disable'
+    create_secret(args,'bi-refresh',{'password':password,'dsn':dsn})
 
 
 def create_secret(args, name, values):
@@ -161,6 +203,8 @@ def main():
              f"ALTER ROLE sl_observer PASSWORD '{password}';\nGRANT pg_monitor TO sl_observer;\n")
         run(args,'exec','-i','deployment/postgres','--','sh','-c','psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres',data=sql.encode(),namespace=args.app_namespace)
         create_secret(args,'postgres-exporter',{'dsn':f'postgresql://sl_observer:{password}@postgres.{args.app_namespace}.svc.cluster.local:5432/postgres?sslmode=disable'})
+    ensure_grafana_reader(args)
+    ensure_bi_rollup(args)
     print(run(args,'apply','-f','-',data=json.dumps(resources).encode(),namespace=False).decode())
     # 기존 배포에서 남은 공통 권한도 회수한다. 다른 관측 리소스는 삭제하지 않는다.
     run(args,'delete','clusterrolebinding',args.namespace,'--ignore-not-found')
