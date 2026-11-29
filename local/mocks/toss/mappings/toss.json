@@ -2,70 +2,477 @@
   "mappings": [
     {
       "name": "S1 승인 성공",
-      "request": { "method": "POST", "urlPath": "/v1/payments/confirm",
-        "bodyPatterns": [{ "matchesJsonPath": "$[?(@.paymentKey == 'pk-ok')]" }] },
-      "response": { "status": 200, "headers": { "Content-Type": "application/json" },
-        "jsonBody": { "paymentKey": "pk-ok", "orderId": "OD-LOCAL-OK-1", "status": "DONE", "totalAmount": 30000,
-          "approvedAt": "2026-11-16T10:00:00+09:00", "isPartialCancelable": true } }
+      "request": {
+        "method": "POST",
+        "urlPath": "/v1/payments/confirm",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.paymentKey == 'pk-ok')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "paymentKey": "pk-ok",
+          "orderId": "OD-LOCAL-OK-1",
+          "status": "DONE",
+          "totalAmount": 30000,
+          "approvedAt": "2026-11-16T10:00:00+09:00",
+          "isPartialCancelable": true
+        }
+      },
+      "serveEventListeners": [
+        {
+          "name": "recordState",
+          "parameters": {
+            "context": "payment:{{jsonPath response.body '$.paymentKey'}}",
+            "state": {
+              "orderId": "{{jsonPath response.body '$.orderId'}}",
+              "totalAmount": "{{jsonPath response.body '$.totalAmount'}}",
+              "balance": "{{jsonPath response.body '$.totalAmount'}}",
+              "status": "DONE",
+              "approvedAt": "{{jsonPath response.body '$.approvedAt'}}"
+            }
+          }
+        }
+      ]
     },
     {
       "name": "S2 카드 거절",
-      "request": { "method": "POST", "urlPath": "/v1/payments/confirm",
-        "bodyPatterns": [{ "matchesJsonPath": "$[?(@.paymentKey == 'pk-decline')]" }] },
-      "response": { "status": 403, "headers": { "Content-Type": "application/json" },
-        "jsonBody": { "code": "REJECT_CARD_PAYMENT", "message": "한도초과 혹은 잔액부족으로 결제에 실패했습니다." } }
+      "request": {
+        "method": "POST",
+        "urlPath": "/v1/payments/confirm",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.paymentKey == 'pk-decline')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "code": "REJECT_CARD_PAYMENT",
+          "message": "한도초과 혹은 잔액부족으로 결제에 실패했습니다."
+        }
+      }
     },
     {
       "name": "S2 거절 뒤 새 결제창 승인",
-      "request": { "method": "POST", "urlPath": "/v1/payments/confirm",
-        "bodyPatterns": [{ "matchesJsonPath": "$[?(@.paymentKey == 'pk-retry')]" }] },
-      "response": { "status": 200, "headers": { "Content-Type": "application/json" },
-        "jsonBody": { "paymentKey": "pk-retry", "orderId": "OD-LOCAL-DECLINE-2", "status": "DONE", "totalAmount": 30000,
-          "approvedAt": "2026-11-16T10:00:00+09:00", "isPartialCancelable": true } }
+      "request": {
+        "method": "POST",
+        "urlPath": "/v1/payments/confirm",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.paymentKey == 'pk-retry')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "paymentKey": "pk-retry",
+          "orderId": "OD-LOCAL-DECLINE-2",
+          "status": "DONE",
+          "totalAmount": 30000,
+          "approvedAt": "2026-11-16T10:00:00+09:00",
+          "isPartialCancelable": true
+        }
+      },
+      "serveEventListeners": [
+        {
+          "name": "recordState",
+          "parameters": {
+            "context": "payment:{{jsonPath response.body '$.paymentKey'}}",
+            "state": {
+              "orderId": "{{jsonPath response.body '$.orderId'}}",
+              "totalAmount": "{{jsonPath response.body '$.totalAmount'}}",
+              "balance": "{{jsonPath response.body '$.totalAmount'}}",
+              "status": "DONE",
+              "approvedAt": "{{jsonPath response.body '$.approvedAt'}}"
+            }
+          }
+        }
+      ]
     },
     {
       "name": "S3 토스가 12초 늦게 성공",
-      "request": { "method": "POST", "urlPath": "/v1/payments/confirm",
-        "bodyPatterns": [{ "matchesJsonPath": "$[?(@.paymentKey == 'pk-slow')]" }] },
-      "response": { "status": 200, "fixedDelayMilliseconds": 12000, "headers": { "Content-Type": "application/json" },
-        "jsonBody": { "paymentKey": "pk-slow", "orderId": "OD-LOCAL-SLOW-1", "status": "DONE", "totalAmount": 30000,
-          "approvedAt": "2026-11-16T10:00:00+09:00", "isPartialCancelable": true } }
+      "request": {
+        "method": "POST",
+        "urlPath": "/v1/payments/confirm",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.paymentKey == 'pk-slow')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 12000,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "paymentKey": "pk-slow",
+          "orderId": "OD-LOCAL-SLOW-1",
+          "status": "DONE",
+          "totalAmount": 30000,
+          "approvedAt": "2026-11-16T10:00:00+09:00",
+          "isPartialCancelable": true
+        }
+      },
+      "serveEventListeners": [
+        {
+          "name": "recordState",
+          "parameters": {
+            "context": "payment:{{jsonPath response.body '$.paymentKey'}}",
+            "state": {
+              "orderId": "{{jsonPath response.body '$.orderId'}}",
+              "totalAmount": "{{jsonPath response.body '$.totalAmount'}}",
+              "balance": "{{jsonPath response.body '$.totalAmount'}}",
+              "status": "DONE",
+              "approvedAt": "{{jsonPath response.body '$.approvedAt'}}"
+            }
+          }
+        }
+      ]
     },
     {
       "name": "S4 승인 5xx(결과 불명)",
-      "request": { "method": "POST", "urlPath": "/v1/payments/confirm",
-        "bodyPatterns": [{ "matchesJsonPath": "$[?(@.paymentKey == 'pk-5xx')]" }] },
-      "response": { "status": 500, "headers": { "Content-Type": "application/json" },
-        "jsonBody": { "code": "FAILED_INTERNAL_SYSTEM_PROCESSING", "message": "내부 시스템 처리 작업이 실패했습니다." } }
+      "request": {
+        "method": "POST",
+        "urlPath": "/v1/payments/confirm",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.paymentKey == 'pk-5xx')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 500,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "code": "FAILED_INTERNAL_SYSTEM_PROCESSING",
+          "message": "내부 시스템 처리 작업이 실패했습니다."
+        }
+      }
     },
     {
       "name": "S4 조회하면 실제로는 승인됨",
-      "request": { "method": "GET", "urlPath": "/v1/payments/pk-5xx" },
-      "response": { "status": 200, "headers": { "Content-Type": "application/json" },
-        "jsonBody": { "paymentKey": "pk-5xx", "orderId": "OD-LOCAL-UNKNOWN-1", "status": "DONE", "totalAmount": 30000,
-          "approvedAt": "2026-11-16T10:00:00+09:00", "isPartialCancelable": true } }
+      "request": {
+        "method": "GET",
+        "urlPath": "/v1/payments/pk-5xx"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "paymentKey": "pk-5xx",
+          "orderId": "OD-LOCAL-UNKNOWN-1",
+          "status": "DONE",
+          "totalAmount": 30000,
+          "approvedAt": "2026-11-16T10:00:00+09:00",
+          "isPartialCancelable": true
+        }
+      },
+      "serveEventListeners": [
+        {
+          "name": "recordState",
+          "parameters": {
+            "context": "payment:{{jsonPath response.body '$.paymentKey'}}",
+            "state": {
+              "orderId": "{{jsonPath response.body '$.orderId'}}",
+              "totalAmount": "{{jsonPath response.body '$.totalAmount'}}",
+              "balance": "{{jsonPath response.body '$.totalAmount'}}",
+              "status": "DONE",
+              "approvedAt": "{{jsonPath response.body '$.approvedAt'}}"
+            }
+          }
+        }
+      ]
     },
     {
       "name": "S5 승인 응답 금액이 다름",
-      "request": { "method": "POST", "urlPath": "/v1/payments/confirm",
-        "bodyPatterns": [{ "matchesJsonPath": "$[?(@.paymentKey == 'pk-mismatch')]" }] },
-      "response": { "status": 200, "headers": { "Content-Type": "application/json" },
-        "jsonBody": { "paymentKey": "pk-mismatch", "orderId": "OD-LOCAL-MISMATCH-1", "status": "DONE", "totalAmount": 1,
-          "approvedAt": "2026-11-16T10:00:00+09:00", "isPartialCancelable": true } }
+      "request": {
+        "method": "POST",
+        "urlPath": "/v1/payments/confirm",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.paymentKey == 'pk-mismatch')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "paymentKey": "pk-mismatch",
+          "orderId": "OD-LOCAL-MISMATCH-1",
+          "status": "DONE",
+          "totalAmount": 1,
+          "approvedAt": "2026-11-16T10:00:00+09:00",
+          "isPartialCancelable": true
+        }
+      },
+      "serveEventListeners": [
+        {
+          "name": "recordState",
+          "parameters": {
+            "context": "payment:{{jsonPath response.body '$.paymentKey'}}",
+            "state": {
+              "orderId": "{{jsonPath response.body '$.orderId'}}",
+              "totalAmount": "{{jsonPath response.body '$.totalAmount'}}",
+              "balance": "{{jsonPath response.body '$.totalAmount'}}",
+              "status": "DONE",
+              "approvedAt": "{{jsonPath response.body '$.approvedAt'}}"
+            }
+          }
+        }
+      ]
     },
     {
       "name": "S5 보상 취소",
-      "request": { "method": "POST", "urlPath": "/v1/payments/pk-mismatch/cancel" },
-      "response": { "status": 200, "headers": { "Content-Type": "application/json" },
-        "jsonBody": { "paymentKey": "pk-mismatch", "orderId": "OD-LOCAL-MISMATCH-1", "status": "CANCELED", "totalAmount": 1,
-          "approvedAt": "2026-11-16T10:00:00+09:00", "isPartialCancelable": false } }
+      "request": {
+        "method": "POST",
+        "urlPath": "/v1/payments/pk-mismatch/cancel"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "paymentKey": "pk-mismatch",
+          "orderId": "OD-LOCAL-MISMATCH-1",
+          "status": "CANCELED",
+          "totalAmount": 1,
+          "approvedAt": "2026-11-16T10:00:00+09:00",
+          "isPartialCancelable": false
+        }
+      }
     },
     {
-      "name": "기본 승인 성공 (위 시나리오 키가 아닌 모든 paymentKey, 요청 값을 그대로 돌려준다)",
+      "name": "confirm",
       "priority": 10,
-      "request": { "method": "POST", "urlPath": "/v1/payments/confirm" },
-      "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "transformers": ["response-template"],
-        "body": "{\"paymentKey\": \"{{jsonPath request.body '$.paymentKey'}}\", \"orderId\": \"{{jsonPath request.body '$.orderId'}}\", \"status\": \"DONE\", \"totalAmount\": {{jsonPath request.body '$.amount'}}, \"approvedAt\": \"{{now timezone='Asia/Seoul' format=\"yyyy-MM-dd'T'HH:mm:ssXXX\"}}\", \"isPartialCancelable\": true}" }
+      "request": {
+        "method": "POST",
+        "urlPath": "/v1/payments/confirm"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "transformers": [
+          "response-template"
+        ],
+        "body": "{\"paymentKey\":\"{{jsonPath request.body '$.paymentKey'}}\",\"orderId\":\"{{jsonPath request.body '$.orderId'}}\",\"status\":\"DONE\",\"approvedAt\":\"{{now timezone='Asia/Seoul' format=\"yyyy-MM-dd'T'HH:mm:ssXXX\"}}\",\"isPartialCancelable\":true,\"totalAmount\":{{jsonPath request.body '$.amount'}},\"balanceAmount\":{{jsonPath request.body '$.amount'}} }"
+      },
+      "serveEventListeners": [
+        {
+          "name": "recordState",
+          "parameters": {
+            "context": "payment:{{jsonPath request.body '$.paymentKey'}}",
+            "state": {
+              "orderId": "{{jsonPath request.body '$.orderId'}}",
+              "totalAmount": "{{jsonPath request.body '$.amount'}}",
+              "balance": "{{jsonPath request.body '$.amount'}}",
+              "status": "DONE",
+              "approvedAt": "{{jsonPath response.body '$.approvedAt'}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "replay",
+      "priority": 3,
+      "request": {
+        "method": "POST",
+        "urlPathPattern": "/v1/payments/[^/]+/cancel",
+        "headers": {
+          "Idempotency-Key": {
+            "matches": ".+"
+          }
+        },
+        "customMatcher": {
+          "name": "state-matcher",
+          "parameters": {
+            "hasContext": "idem:{{request.pathSegments.[2]}}:{{request.headers.Idempotency-Key}}"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "transformers": [
+          "response-template"
+        ],
+        "body": "{{{state context=(join 'idem:' request.pathSegments.[2] ':' request.headers.Idempotency-Key '') property='body'}}}"
+      },
+      "serveEventListeners": []
+    },
+    {
+      "name": "already",
+      "priority": 7,
+      "request": {
+        "method": "POST",
+        "urlPathPattern": "/v1/payments/[^/]+/cancel",
+        "customMatcher": {
+          "name": "state-matcher",
+          "parameters": {
+            "hasContext": "payment:{{request.pathSegments.[2]}}",
+            "property": {
+              "status": {
+                "equalTo": "CANCELED"
+              }
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "transformers": [
+          "response-template"
+        ],
+        "body": "{\"code\":\"ALREADY_CANCELED_PAYMENT\",\"message\":\"already canceled\"}"
+      },
+      "serveEventListeners": []
+    },
+    {
+      "name": "cancel",
+      "priority": 10,
+      "request": {
+        "method": "POST",
+        "urlPathPattern": "/v1/payments/[^/]+/cancel",
+        "customMatcher": {
+          "name": "state-matcher",
+          "parameters": {
+            "hasContext": "payment:{{request.pathSegments.[2]}}"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "transformers": [
+          "response-template"
+        ],
+        "body": "{\"paymentKey\":\"{{request.pathSegments.[2]}}\",\"orderId\":\"{{state context=(join 'payment:' request.pathSegments.[2] '') property='orderId'}}\",\"totalAmount\":{{state context=(join 'payment:' request.pathSegments.[2] '') property='totalAmount'}},\"approvedAt\":\"{{state context=(join 'payment:' request.pathSegments.[2] '') property='approvedAt'}}\",\"isPartialCancelable\":true,\"status\":\"{{#eq (math (state context=(join 'payment:' request.pathSegments.[2] '') property='balance') '-' (jsonPath request.body '$.cancelAmount' default=(state context=(join 'payment:' request.pathSegments.[2] '') property='balance'))) 0}}CANCELED{{else}}PARTIAL_CANCELED{{/eq}}\",\"balanceAmount\":{{math (state context=(join 'payment:' request.pathSegments.[2] '') property='balance') '-' (jsonPath request.body '$.cancelAmount' default=(state context=(join 'payment:' request.pathSegments.[2] '') property='balance'))}},\"cancels\":[{{#each (state context=(join 'payment:' request.pathSegments.[2] '') property='list' default='[]')}}{\"transactionKey\":\"{{transactionKey}}\",\"cancelReason\":\"{{cancelReason}}\",\"cancelAmount\":{{cancelAmount}},\"cancelStatus\":\"DONE\"}{{#unless @last}},{{/unless}}{{/each}}{{#if (state context=(join 'payment:' request.pathSegments.[2] '') property='listSize')}},{{/if}}{\"transactionKey\":\"tx-{{state context=(join 'payment:' request.pathSegments.[2] '') property='listSize'}}\",\"cancelReason\":\"{{jsonPath request.body '$.cancelReason'}}\",\"cancelAmount\":{{jsonPath request.body '$.cancelAmount' default=(state context=(join 'payment:' request.pathSegments.[2] '') property='balance')}},\"cancelStatus\":\"DONE\"}]}"
+      },
+      "serveEventListeners": [
+        {
+          "name": "recordState",
+          "parameters": {
+            "context": "payment:{{request.pathSegments.[2]}}",
+            "state": {
+              "balance": "{{jsonPath response.body '$.balanceAmount'}}",
+              "status": "{{jsonPath response.body '$.status'}}"
+            },
+            "list": {
+              "addLast": {
+                "transactionKey": "{{jsonPath response.body '$.cancels[-1].transactionKey'}}",
+                "cancelReason": "{{jsonPath request.body '$.cancelReason'}}",
+                "cancelAmount": "{{jsonPath response.body '$.cancels[-1].cancelAmount'}}"
+              }
+            }
+          }
+        },
+        {
+          "name": "recordState",
+          "parameters": {
+            "context": "idem:{{request.pathSegments.[2]}}:{{request.headers.Idempotency-Key}}",
+            "state": {
+              "body": "{{{response.body}}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "get",
+      "priority": 10,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/v1/payments/[^/]+",
+        "customMatcher": {
+          "name": "state-matcher",
+          "parameters": {
+            "hasContext": "payment:{{request.pathSegments.[2]}}"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "transformers": [
+          "response-template"
+        ],
+        "body": "{\"paymentKey\":\"{{request.pathSegments.[2]}}\",\"orderId\":\"{{state context=(join 'payment:' request.pathSegments.[2] '') property='orderId'}}\",\"totalAmount\":{{state context=(join 'payment:' request.pathSegments.[2] '') property='totalAmount'}},\"approvedAt\":\"{{state context=(join 'payment:' request.pathSegments.[2] '') property='approvedAt'}}\",\"isPartialCancelable\":true,\"status\":\"{{state context=(join 'payment:' request.pathSegments.[2] '') property='status'}}\",\"balanceAmount\":{{state context=(join 'payment:' request.pathSegments.[2] '') property='balance'}},\"cancels\":[{{#each (state context=(join 'payment:' request.pathSegments.[2] '') property='list' default='[]')}}{\"transactionKey\":\"{{transactionKey}}\",\"cancelReason\":\"{{cancelReason}}\",\"cancelAmount\":{{cancelAmount}},\"cancelStatus\":\"DONE\"}{{#unless @last}},{{/unless}}{{/each}}]}"
+      },
+      "serveEventListeners": []
+    },
+    {
+      "name": "missing",
+      "priority": 20,
+      "request": {
+        "method": "POST",
+        "urlPathPattern": "/v1/payments/[^/]+/cancel"
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "transformers": [
+          "response-template"
+        ],
+        "body": "{\"code\":\"NOT_FOUND_PAYMENT\",\"message\":\"missing\"}"
+      },
+      "serveEventListeners": []
+    },
+    {
+      "name": "missing",
+      "priority": 20,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/v1/payments/[^/]+"
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "transformers": [
+          "response-template"
+        ],
+        "body": "{\"code\":\"NOT_FOUND_PAYMENT\",\"message\":\"missing\"}"
+      },
+      "serveEventListeners": []
     }
   ]
 }
