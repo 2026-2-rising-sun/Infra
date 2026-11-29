@@ -146,6 +146,8 @@ services:
     build: ./mocks/toss
     container_name: shoppinglive-toss-mock
     restart: unless-stopped
+    environment:
+      WIREMOCK_STATE_EXTENSION_CONTEXT_EXPIRATION_SEC: "3600"
     # JDK HttpClient의 h2c 업그레이드 요청 본문이 비지 않게 끈다.
     command: ["--disable-http2-plain"]
     ports:
