@@ -20,7 +20,7 @@ docker compose --env-file local/.env -f local/docker-compose.yml ps
 | Redis | `redis:7-alpine` | 6379 |
 | 회귀 전용 Redis (`tests` 프로필) | `redis:7-alpine` | 56379 (loopback) |
 | Kafka (KRaft, Zookeeper 없음) | `apache/kafka:4.0.0` | 29092 |
-| 가짜 토스페이먼츠 (WireMock) | `wiremock/wiremock:3.9.1` | 59080 |
+| 가짜 토스페이먼츠 (WireMock) | `shoppinglive/toss-mock:3.13.2` (로컬 빌드) | 59080 |
 | Elasticsearch + Nori (단일 노드) | `shoppinglive/elasticsearch-nori:8.18.8` (로컬 빌드) | 9200 (loopback) |
 
 Elasticsearch 이미지는 `elasticsearch/Dockerfile`로 공식 8.18.8 이미지에 한국어 분석기 `analysis-nori`를 설치해 만든다. 처음 `up` 할 때 자동으로 빌드한다. 버전은 Backend catalog-service의 Elasticsearch 클라이언트와 맞춘다. 로컬 전용이라 보안을 껐고, 색인 데이터는 `elasticsearch-data` 볼륨에 남는다.
@@ -52,6 +52,17 @@ Backend payment-service 를 `local` 프로필로 띄우면 결제 승인을 실�
 | `pk-mismatch` | 금액이 다른 승인 → Backend 가 보상 취소 |
 
 시나리오 키는 orderId 회차 `-1`(`pk-retry` 만 `-2`) 기준이다. 시나리오별 순서와 기대 결과는 Backend `services/payment-service/local/README.md` 에 있다. 요청 기록은 `curl localhost:59080/__admin/requests` 로 보고 `curl -X DELETE localhost:59080/__admin/requests` 로 지운다. 응답 정의를 바꿨다면 `docker compose -f local/docker-compose.yml restart toss-mock`.
+
+일반 키의 승인·조회·취소는 WireMock state extension에 결제별 상태를 보관한다. 부분 취소는 잔액을 줄이고 내역을 누적하며 금액 없는 취소는 남은 잔액을 취소한다. 같은 `Idempotency-Key`의 취소는 처음 응답을 재생한다. 이미 전액 취소한 결제는 400, 존재하지 않는 결제는 404다. 위 시나리오 매핑은 일반 매핑보다 우선한다. Dockerfile은 Maven Central에서 고정 버전 확장을 받아 이미지에 넣는다.
+
+이 Mock의 상태는 메모리에만 있어 재시작하면 사라진다. 컨텍스트는 기본 60분 후 만료되며 `WIREMOCK_STATE_EXTENSION_CONTEXT_EXPIRATION_SEC` 환경변수로 변경할 수 있다. 동시 취소는 읽기와 갱신이 원자적이지 않아 잔액 갱신을 유실할 수 있다. 요청값 검증이나 실제 토스 API의 모든 오류는 구현하지 않았으므로 유효한 금액과 단순 문자열을 사용하는 로컬 개발용이다. 같은 paymentKey를 재승인하면 이전 취소 목록이 남을 수 있으므로 새 키를 사용한다.
+
+장애를 주입하려면 WireMock admin API에 우선순위 1의 503 또는 지연 stub을 추가하고, 실험 후 응답의 `id`로 삭제한다. 예를 들어 503은 다음과 같이 추가한다. 지연은 `response`를 `{"status":200,"fixedDelayMilliseconds":12000}`으로 바꾸고 대상 URL을 맞춘다.
+
+```sh
+curl -X POST localhost:59080/__admin/mappings -H 'Content-Type: application/json' -d '{"priority":1,"request":{"method":"GET","urlPath":"/v1/payments/pk-fault"},"response":{"status":503}}'
+curl -X DELETE localhost:59080/__admin/mappings/<반환된-id>
+```
 
 ## 확인용 관리 UI (`tools` 프로필)
 
