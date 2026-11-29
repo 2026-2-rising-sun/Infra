@@ -172,7 +172,13 @@
       "name": "S4 조회하면 실제로는 승인됨",
       "request": {
         "method": "GET",
-        "urlPath": "/v1/payments/pk-5xx"
+        "urlPath": "/v1/payments/pk-5xx",
+        "customMatcher": {
+          "name": "state-matcher",
+          "parameters": {
+            "hasNotContext": "payment:pk-5xx"
+          }
+        }
       },
       "response": {
         "status": 200,
@@ -244,27 +250,6 @@
           }
         }
       ]
-    },
-    {
-      "name": "S5 보상 취소",
-      "request": {
-        "method": "POST",
-        "urlPath": "/v1/payments/pk-mismatch/cancel"
-      },
-      "response": {
-        "status": 200,
-        "headers": {
-          "Content-Type": "application/json"
-        },
-        "jsonBody": {
-          "paymentKey": "pk-mismatch",
-          "orderId": "OD-LOCAL-MISMATCH-1",
-          "status": "CANCELED",
-          "totalAmount": 1,
-          "approvedAt": "2026-11-16T10:00:00+09:00",
-          "isPartialCancelable": false
-        }
-      }
     },
     {
       "name": "confirm",
@@ -380,7 +365,7 @@
         "transformers": [
           "response-template"
         ],
-        "body": "{\"paymentKey\":\"{{request.pathSegments.[2]}}\",\"orderId\":\"{{state context=(join 'payment:' request.pathSegments.[2] '') property='orderId'}}\",\"totalAmount\":{{state context=(join 'payment:' request.pathSegments.[2] '') property='totalAmount'}},\"approvedAt\":\"{{state context=(join 'payment:' request.pathSegments.[2] '') property='approvedAt'}}\",\"isPartialCancelable\":true,\"status\":\"{{#eq (math (state context=(join 'payment:' request.pathSegments.[2] '') property='balance') '-' (jsonPath request.body '$.cancelAmount' default=(state context=(join 'payment:' request.pathSegments.[2] '') property='balance'))) 0}}CANCELED{{else}}PARTIAL_CANCELED{{/eq}}\",\"balanceAmount\":{{math (state context=(join 'payment:' request.pathSegments.[2] '') property='balance') '-' (jsonPath request.body '$.cancelAmount' default=(state context=(join 'payment:' request.pathSegments.[2] '') property='balance'))}},\"cancels\":[{{#each (state context=(join 'payment:' request.pathSegments.[2] '') property='list' default='[]')}}{\"transactionKey\":\"{{transactionKey}}\",\"cancelReason\":\"{{cancelReason}}\",\"cancelAmount\":{{cancelAmount}},\"cancelStatus\":\"DONE\"}{{#unless @last}},{{/unless}}{{/each}}{{#if (state context=(join 'payment:' request.pathSegments.[2] '') property='listSize')}},{{/if}}{\"transactionKey\":\"tx-{{state context=(join 'payment:' request.pathSegments.[2] '') property='listSize'}}\",\"cancelReason\":\"{{jsonPath request.body '$.cancelReason'}}\",\"cancelAmount\":{{jsonPath request.body '$.cancelAmount' default=(state context=(join 'payment:' request.pathSegments.[2] '') property='balance')}},\"cancelStatus\":\"DONE\"}]}"
+        "body": "{\"paymentKey\":\"{{request.pathSegments.[2]}}\",\"orderId\":\"{{state context=(join 'payment:' request.pathSegments.[2] '') property='orderId'}}\",\"totalAmount\":{{state context=(join 'payment:' request.pathSegments.[2] '') property='totalAmount'}},\"approvedAt\":\"{{state context=(join 'payment:' request.pathSegments.[2] '') property='approvedAt'}}\",\"isPartialCancelable\":true,\"status\":\"{{#eq (math (state context=(join 'payment:' request.pathSegments.[2] '') property='balance') '-' (jsonPath request.body '$.cancelAmount' default=(state context=(join 'payment:' request.pathSegments.[2] '') property='balance'))) 0}}CANCELED{{else}}PARTIAL_CANCELED{{/eq}}\",\"balanceAmount\":{{math (state context=(join 'payment:' request.pathSegments.[2] '') property='balance') '-' (jsonPath request.body '$.cancelAmount' default=(state context=(join 'payment:' request.pathSegments.[2] '') property='balance'))}},\"cancels\":[{{#each (state context=(join 'payment:' request.pathSegments.[2] '') property='list' default='[]')}}{\"transactionKey\":\"{{transactionKey}}\",\"cancelReason\":\"{{cancelReason}}\",\"cancelAmount\":{{cancelAmount}},\"cancelStatus\":\"DONE\"}{{#unless @last}},{{/unless}}{{/each}}{{#if (state context=(join 'payment:' request.pathSegments.[2] '') property='listSize')}},{{/if}}{\"transactionKey\":\"tx-{{randomValue type='UUID'}}\",\"cancelReason\":\"{{jsonPath request.body '$.cancelReason'}}\",\"cancelAmount\":{{jsonPath request.body '$.cancelAmount' default=(state context=(join 'payment:' request.pathSegments.[2] '') property='balance')}},\"cancelStatus\":\"DONE\"}]}"
       },
       "serveEventListeners": [
         {
