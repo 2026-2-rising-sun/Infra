@@ -142,9 +142,12 @@ services:
   # 토스페이먼츠 가짜 서버(WireMock). Backend payment-service local 프로필의 기본 토스 주소(localhost:59080)다.
   # 응답 정의는 mocks/toss/mappings. 실제 토스는 Backend를 toss-real 프로필로 띄울 때만 쓴다.
   toss-mock:
-    image: wiremock/wiremock:3.9.1
+    image: shoppinglive/toss-mock:3.13.2
+    build: ./mocks/toss
     container_name: shoppinglive-toss-mock
     restart: unless-stopped
+    environment:
+      WIREMOCK_STATE_EXTENSION_CONTEXT_EXPIRATION_SEC: "3600"
     # JDK HttpClient의 h2c 업그레이드 요청 본문이 비지 않게 끈다.
     command: ["--disable-http2-plain"]
     ports:
