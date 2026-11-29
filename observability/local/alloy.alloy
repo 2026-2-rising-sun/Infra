@@ -9,12 +9,12 @@ discovery.relabel "apps" {
   targets = discovery.kubernetes.apps.targets
   rule {
     source_labels = ["__meta_kubernetes_pod_label_app"]
-    regex = "(member|shopping|commerce|live|notification)(-service)?"
+    regex = "(member|shopping|commerce|catalog|commercecore|live|notification|payment)(-service)?"
     action = "keep"
   }
   rule {
     source_labels = ["__meta_kubernetes_pod_label_app"]
-    regex = "(member|shopping|commerce|live|notification)(-service)?"
+    regex = "(member|shopping|commerce|catalog|commercecore|live|notification|payment)(-service)?"
     replacement = "$1-service"
     target_label = "service"
   }

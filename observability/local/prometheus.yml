@@ -16,7 +16,7 @@ scrape_configs:
           names: [__APP_NAMESPACE__]
     relabel_configs:
       - source_labels: [__meta_kubernetes_pod_label_app]
-        regex: "(member|shopping|commerce|live|notification)(-service)?"
+        regex: "(member|shopping|commerce|catalog|commercecore|live|notification|payment)(-service)?"
         action: keep
       - source_labels: [__meta_kubernetes_pod_container_port_number]
         regex: '9090'
@@ -25,7 +25,7 @@ scrape_configs:
         regex: Running
         action: keep
       - source_labels: [__meta_kubernetes_pod_label_app]
-        regex: "(member|shopping|commerce|live|notification)(-service)?"
+        regex: "(member|shopping|commerce|catalog|commercecore|live|notification|payment)(-service)?"
         replacement: $1-service
         target_label: service
       - source_labels: [__meta_kubernetes_pod_name]

@@ -36,6 +36,22 @@ tests:
         alertname: PaymentDltMessageArrived
         exp_alerts: []
 
+  - name: Live 결제 성공 귀속 소비자 DLT 유입도 같은 규칙으로 울린다
+    interval: 1m
+    input_series:
+      - series: 'kafka_topic_partition_current_offset{topic="commerce.payment-group.v1.live.dlt", partition="2"}'
+        values: '0 0 0 2 2 2 2 2 2 2'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PaymentDltMessageArrived
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              topic: commerce.payment-group.v1.live.dlt
+            exp_annotations:
+              summary: "commerce.payment-group.v1.live.dlt 에 5분 동안 2건 유입"
+              description: "소비자가 처리하지 못한 메시지다. 원인은 소비 서비스 로그의 EVENT_SENT_TO_DLT(토픽·파티션·offset·원인 클래스)로 찾고, 원문은 Kafka UI 에서 DLT 토픽을 직접 본다."
+
   - name: 미확정 건수가 0보다 크면 울리고 0·NaN 이면 울리지 않는다
     interval: 1m
     input_series:

@@ -39,3 +39,50 @@ datasources:
     jsonData:
       implementation: prometheus
       handleGrafanaManagedAlerts: false
+  # 비즈니스 지표(06 대시보드)용 PostgreSQL. 앱 쓰기 계정이 아니라 읽기 전용 sl_grafana_reader 로 붙는다.
+  # 계정·권한은 deploy.py 가 grafana-reader.sql 로 만들고, 비밀번호는 Secret grafana-db-reader → 환경변수로 받는다.
+  - name: Live DB
+    uid: pg-live
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres.__APP_NAMESPACE__.svc.cluster.local:5432
+    user: sl_grafana_reader
+    jsonData:
+      database: live
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+      maxOpenConns: 2
+      maxIdleConns: 1
+    secureJsonData:
+      password: $GRAFANA_DB_READER_PASSWORD
+  - name: CommerceCore DB
+    uid: pg-commercecore
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres.__APP_NAMESPACE__.svc.cluster.local:5432
+    user: sl_grafana_reader
+    jsonData:
+      database: commercecore
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+      maxOpenConns: 2
+      maxIdleConns: 1
+    secureJsonData:
+      password: $GRAFANA_DB_READER_PASSWORD
+  - name: Payment DB
+    uid: pg-payment
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres.__APP_NAMESPACE__.svc.cluster.local:5432
+    user: sl_grafana_reader
+    jsonData:
+      database: payment
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+      maxOpenConns: 2
+      maxIdleConns: 1
+    secureJsonData:
+      password: $GRAFANA_DB_READER_PASSWORD

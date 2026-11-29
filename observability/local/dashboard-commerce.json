@@ -252,7 +252,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "{service=~\"commerce-service|shopping-service|notification-service\"} | json | event=~\"shoppinglive.*\""
+          "expr": "{service=~\"commercecore-service|payment-service|notification-service\"} | json | event=~\"shoppinglive.*\""
         }
       ],
       "options": {

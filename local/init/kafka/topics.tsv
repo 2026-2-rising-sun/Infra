@@ -1,6 +1,7 @@
 # topic partitions replicas cleanup.policy retention.ms(- = 브로커 기본값)
 live.broadcast.v1 6 1 delete -
 commerce.payment-group.v1 3 1 delete -
+commerce.payment-group.v1.live.dlt 3 1 delete 2592000000
 commerce.coupon-info.v1 6 1 delete -
 commerce.sales-info.v1 3 1 delete -
 commerce.catalog.snapshots.v1 6 1 delete -
