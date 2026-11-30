@@ -327,7 +327,7 @@ def main():
         FAILED.append('종료 방송 없음')
     insights = request('통계 · 인사이트(기본 30일)', '/api/live/v1/seller/analytics/insights', token)
     if insights:
-        print('      깔때기 ' + ' → '.join(f'{f["stage"]} {f["viewers"]:,}' for f in insights['funnel']))
+        print('      구매 단계 ' + ' → '.join(f'{f["stage"]} {f["viewers"]:,}' for f in insights['funnel']))
     for query in ('groupBy=PRODUCT', 'groupBy=WEEKDAY&viewer=MEMBER', 'groupBy=HOUR&from=2026-08-01&to=2026-11-28'):
         request(f'통계 · 인사이트({query})', f'/api/live/v1/seller/analytics/insights?{query}', token)
     check_ownership(token)

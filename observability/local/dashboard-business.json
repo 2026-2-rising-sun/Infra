@@ -3638,7 +3638,7 @@
     },
     {
       "type": "bargauge",
-      "title": "프로모션 깔때기 (노출 → 클릭 → 발급 → 사용)",
+      "title": "프로모션 단계별 전환 (노출 → 클릭 → 발급 → 사용)",
       "description": "선택 기간·방송의 합계. 노출·클릭은 이벤트 건수, 발급은 고유 회원×프로모션, 사용은 결제 성공 주문에 쓰인 건수. 단위가 달라 엄밀한 단계 전환은 아니다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
@@ -3691,7 +3691,7 @@
     },
     {
       "type": "table",
-      "title": "프로모션별 깔때기",
+      "title": "프로모션별 단계 전환",
       "description": "프로모션(broadcast_promotion)별 노출·클릭·발급·사용·닫기와 단계 비율. 활동이 있는 프로모션만(방송을 고르면 그 방송 전체). 최근 50개.",
       "datasource": {
         "type": "grafana-postgresql-datasource",

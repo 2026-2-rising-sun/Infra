@@ -225,7 +225,7 @@ Live 패널은 `broadcast.seller_id`를 읽으므로 **Live V12 적용 전에는
 | L3 | 방송별 요약 | 기간 안에 시작한 방송별 시청자·로그인 시청자·평균 시청·1분 잔존·구매자·전환율·귀속 주문·기여 매출(방송 전체 기간) | Live |
 | L4 | 클릭률·X 닫기 비율 | `PROMOTION_CLICK`·`PROMOTION_CLOSE` 건수 ÷ `PROMOTION_IMPRESSION` 건수 | Live |
 | L4 | 쿠폰 사용률 | `broadcast_promotion_coupon_use` 건수 ÷ `PROMOTION_CLAIM` 고유 회원×프로모션 | Live |
-| L4 | 깔때기·프로모션별 표 | 노출 → 클릭 → 발급 → 사용, X 닫기와 단계 비율 | Live |
+| L4 | 단계별 전환·프로모션별 표 | 노출 → 클릭 → 발급 → 사용, X 닫기와 단계 비율 | Live |
 | 매출 | 순매출·주문 수·객단가 | 순매출, 결제 완료 `payment_group` 수, 순매출 ÷ 주문 수 | CommerceCore |
 | 매출 | 일별 순매출 / 월별 12개월 | 전주 같은 요일 / 전월 대비(`LAG`) | CommerceCore |
 | 매출 | 가격대별 | `orders.unit_price`: 1만원 미만, 1만~5만원, 5만~10만원, 10만원 이상 | CommerceCore |
