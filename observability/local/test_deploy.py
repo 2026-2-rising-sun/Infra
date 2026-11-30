@@ -172,7 +172,7 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual([key for key, sql in live.items() if owner not in sql], [(127, "A")])
         # 거래액 패널은 방송 소유자에 더해 판매자 상품만 센다. 참여·시청 패널은 상품 소유로 좁히지 않는다.
         revenue = sorted({key[0] for key, sql in live.items() if "${product_ids" in sql})
-        self.assertEqual(revenue, [2, 17, 19, 21, 110, 111, 112, 116])
+        self.assertEqual(revenue, [2, 110, 116])
         # 주문·결제 계열은 주문의 판매자 기준을 유지한다.
         others = [t["rawSql"] for p in dashboard["panels"] for t in p.get("targets", []) if t["datasource"]["uid"] != "pg-live"]
         self.assertTrue(any("seller_id_snapshot IN (${seller:sqlstring})" in sql for sql in others))

@@ -1,7 +1,7 @@
 {
   "uid": "business",
   "title": "06 · 비즈니스 지표",
-  "description": "전체 서비스(모든 판매자) 비즈니스 지표. 방송 통계·관계 분석·라이브 참여(L1–L4)·매출·결제. PostgreSQL 읽기 전용 계정으로 업무 DB 를 직접 조회하며 Live 의 큰 원본은 롤업(bi 스키마)을 읽는다. 필터: 판매자는 Live 에서 방송 소유자(broadcast.seller_id), 주문·결제에서 주문의 판매자 기준이다. Live 의 거래액 패널은 그 위에 판매자 상품만 센다. 방송 단위 표·관계 분석의 금액은 그 방송의 모든 상품이다. 카테고리는 CommerceCore 상품 ID 로 좁힌다. Payment 패널은 판매자만, 방송·시청자 구분은 Live 패널만 적용. 소유자 없는 기존 방송은 판매자를 고르면 빠진다. 환불·취소는 방송 거래·상품 총 거래에서 차감하지 않는다. 로컬은 합성 데이터.",
+  "description": "전체 서비스(모든 판매자) 비즈니스 지표. 방송 통계·관계 분석·라이브 참여(L1·L2·프로모션)·홈 광고 배너(데모 합성)·매출·결제. PostgreSQL 읽기 전용 계정으로 업무 DB 를 직접 조회하며 Live 의 큰 원본은 롤업(bi 스키마)을 읽는다. 필터: 판매자는 Live 에서 방송 소유자(broadcast.seller_id), 주문·결제에서 주문의 판매자 기준이다. Live 의 거래액 패널은 그 위에 판매자 상품만 센다. 방송 단위 표·관계 분석의 금액은 그 방송의 모든 상품이다. 카테고리는 CommerceCore 상품 ID 로 좁힌다. Payment 패널은 판매자만, 방송·시청자 구분은 Live 패널만 적용. 소유자 없는 기존 방송은 판매자를 고르면 빠진다. 환불·취소는 방송 거래·상품 총 거래에서 차감하지 않는다. 로컬은 합성 데이터.",
   "schemaVersion": 41,
   "version": 4,
   "editable": false,
@@ -534,8 +534,8 @@
     },
     {
       "type": "stat",
-      "title": "누적 시청수",
-      "description": "LIVE 방송 화면에 진입한 횟수(BROADCAST_ENTER 건수). 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
+      "title": "방송 수",
+      "description": "선택 기간에 시작한 방송 수. 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-live"
@@ -547,7 +547,7 @@
             "type": "grafana-postgresql-datasource",
             "uid": "pg-live"
           },
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nbc AS (SELECT p.p, x.broadcast_id FROM p JOIN bi.broadcast x ON x.started_at >= p.f AND x.started_at < p.t\n  WHERE (${broadcast}::bigint = 0 OR x.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR x.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR x.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv})))),\ns AS (SELECT COALESCE(SUM(h.cnt) FILTER (WHERE p.p = 'cur'), 0) AS cur, COALESCE(SUM(h.cnt) FILTER (WHERE p.p = 'prev'), 0) AS prev\n  FROM bc p JOIN bi.hourly h ON h.broadcast_id = p.broadcast_id AND h.type = 'BROADCAST_ENTER' AND ('${viewer}' = 'ALL' OR h.member = ('${viewer}' = 'MEMBER')))\nSELECT ROUND(cur::numeric, 0) AS \"누적 시청수\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s",
+          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nbc AS (SELECT p.p, x.broadcast_id FROM p JOIN bi.broadcast x ON x.started_at >= p.f AND x.started_at < p.t\n  WHERE (${broadcast}::bigint = 0 OR x.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR x.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR x.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv})))),\ns AS (SELECT COUNT(*) FILTER (WHERE p.p = 'cur') AS cur, COUNT(*) FILTER (WHERE p.p = 'prev') AS prev FROM bc p)\nSELECT ROUND(cur::numeric, 0) AS \"방송 수\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s",
           "format": "table",
           "rawQuery": true,
           "editorMode": "code"
@@ -601,7 +601,7 @@
           "valueSize": 22
         }
       },
-      "id": 102,
+      "id": 113,
       "gridPos": {
         "x": 0,
         "y": 7,
@@ -765,391 +765,6 @@
     },
     {
       "type": "stat",
-      "title": "최대 동시 시청자",
-      "description": "한 방송의 경과 분별 시청 행 수 최댓값. 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nbc AS (SELECT p.p, x.broadcast_id FROM p JOIN bi.broadcast x ON x.started_at >= p.f AND x.started_at < p.t\n  WHERE (${broadcast}::bigint = 0 OR x.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR x.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR x.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv})))),\nm AS (SELECT p.p, CASE '${viewer}' WHEN 'MEMBER' THEN m.members WHEN 'GUEST' THEN m.viewers - m.members ELSE m.viewers END AS n\n  FROM bc p JOIN bi.minute m ON m.broadcast_id = p.broadcast_id),\ns AS (SELECT MAX(n) FILTER (WHERE p = 'cur') AS cur, MAX(n) FILTER (WHERE p = 'prev') AS prev FROM m)\nSELECT ROUND(cur::numeric, 0) AS \"최대 동시\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s",
-          "format": "table",
-          "rawQuery": true,
-          "editorMode": "code"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 105,
-      "gridPos": {
-        "x": 18,
-        "y": 7,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "채팅 수",
-      "description": "채팅 입력 총 개수(로그인 회원만 입력할 수 있다). 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nbc AS (SELECT p.p, x.broadcast_id FROM p JOIN bi.broadcast x ON x.started_at >= p.f AND x.started_at < p.t\n  WHERE (${broadcast}::bigint = 0 OR x.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR x.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR x.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv})))),\ns AS (SELECT COALESCE(SUM(h.cnt) FILTER (WHERE p.p = 'cur'), 0) AS cur, COALESCE(SUM(h.cnt) FILTER (WHERE p.p = 'prev'), 0) AS prev\n  FROM bc p JOIN bi.hourly h ON h.broadcast_id = p.broadcast_id AND h.type = 'CHAT' AND ('${viewer}' = 'ALL' OR h.member = ('${viewer}' = 'MEMBER')))\nSELECT ROUND(cur::numeric, 0) AS \"채팅\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s",
-          "format": "table",
-          "rawQuery": true,
-          "editorMode": "code"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 106,
-      "gridPos": {
-        "x": 0,
-        "y": 12,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "좋아요 수",
-      "description": "좋아요를 누른 상태인 회원 수(방송×회원). 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nbc AS (SELECT p.p, x.broadcast_id FROM p JOIN bi.broadcast x ON x.started_at >= p.f AND x.started_at < p.t\n  WHERE (${broadcast}::bigint = 0 OR x.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR x.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR x.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv})))),\ns AS (SELECT COUNT(l.member_id) FILTER (WHERE p.p = 'cur') AS cur, COUNT(l.member_id) FILTER (WHERE p.p = 'prev') AS prev\n  FROM bc p JOIN broadcast_member_like l ON l.broadcast_id = p.broadcast_id AND l.liked AND '${viewer}' <> 'GUEST')\nSELECT ROUND(cur::numeric, 0) AS \"좋아요\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s",
-          "format": "table",
-          "rawQuery": true,
-          "editorMode": "code"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 107,
-      "gridPos": {
-        "x": 6,
-        "y": 12,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "공유 수",
-      "description": "공유 버튼을 누른 횟수. 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nbc AS (SELECT p.p, x.broadcast_id FROM p JOIN bi.broadcast x ON x.started_at >= p.f AND x.started_at < p.t\n  WHERE (${broadcast}::bigint = 0 OR x.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR x.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR x.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv})))),\ns AS (SELECT COALESCE(SUM(h.cnt) FILTER (WHERE p.p = 'cur'), 0) AS cur, COALESCE(SUM(h.cnt) FILTER (WHERE p.p = 'prev'), 0) AS prev\n  FROM bc p JOIN bi.hourly h ON h.broadcast_id = p.broadcast_id AND h.type = 'SHARE' AND ('${viewer}' = 'ALL' OR h.member = ('${viewer}' = 'MEMBER')))\nSELECT ROUND(cur::numeric, 0) AS \"공유\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s",
-          "format": "table",
-          "rawQuery": true,
-          "editorMode": "code"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 108,
-      "gridPos": {
-        "x": 12,
-        "y": 12,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "방송 알림 설정 수",
-      "description": "방송별로 마지막 알림 상태가 신청인 회원 수의 합(시청 여부 무관). 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nbc AS (SELECT p.p, x.broadcast_id FROM p JOIN bi.broadcast x ON x.started_at >= p.f AND x.started_at < p.t\n  WHERE (${broadcast}::bigint = 0 OR x.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR x.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR x.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv})))),\ns AS (SELECT COALESCE(SUM(x.alert_count) FILTER (WHERE p.p = 'cur'), 0) AS cur, COALESCE(SUM(x.alert_count) FILTER (WHERE p.p = 'prev'), 0) AS prev\n  FROM bc p JOIN bi.broadcast x ON x.broadcast_id = p.broadcast_id WHERE '${viewer}' <> 'GUEST')\nSELECT ROUND(cur::numeric, 0) AS \"알림 설정\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s",
-          "format": "table",
-          "rawQuery": true,
-          "editorMode": "code"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 109,
-      "gridPos": {
-        "x": 18,
-        "y": 12,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
       "title": "상품 총 거래액 (방송 시간 내)",
       "description": "시청 여부와 무관하게 방송 시간 중 결제된 방송 상품 주문(broadcast_window_order). 겹치는 방송의 같은 주문은 한 번만 센다. 환불·취소는 차감하지 않는다. 시청자 구분 필터는 적용하지 않는다. 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
       "datasource": {
@@ -1219,239 +834,8 @@
       },
       "id": 110,
       "gridPos": {
-        "x": 0,
-        "y": 17,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "상품 총 거래 건수 (방송 시간 내)",
-      "description": "시청 여부와 무관하게 방송 시간 중 결제된 방송 상품 주문(broadcast_window_order). 겹치는 방송의 같은 주문은 한 번만 센다. 환불·취소는 차감하지 않는다. 시청자 구분 필터는 적용하지 않는다. 건수 = 주문 항목 수. 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nbc AS (SELECT p.p, x.broadcast_id FROM p JOIN bi.broadcast x ON x.started_at >= p.f AND x.started_at < p.t\n  WHERE (${broadcast}::bigint = 0 OR x.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR x.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR x.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv})))),\nw AS (SELECT DISTINCT ON (p.p, o.order_number) p.p, o.order_number, o.amount, o.quantity FROM bc p\n  JOIN broadcast_window_order o ON o.broadcast_id = p.broadcast_id WHERE (-1 IN (${product_ids:csv}) OR o.product_id IN (${product_ids:csv}))),\ns AS (SELECT COUNT(*) FILTER (WHERE p = 'cur') AS cur, COUNT(*) FILTER (WHERE p = 'prev') AS prev FROM w)\nSELECT ROUND(cur::numeric, 0) AS \"상품 총 거래 건수\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s",
-          "format": "table",
-          "rawQuery": true,
-          "editorMode": "code"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 111,
-      "gridPos": {
-        "x": 6,
-        "y": 17,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "상품 총 거래 수량 (방송 시간 내)",
-      "description": "시청 여부와 무관하게 방송 시간 중 결제된 방송 상품 주문(broadcast_window_order). 겹치는 방송의 같은 주문은 한 번만 센다. 환불·취소는 차감하지 않는다. 시청자 구분 필터는 적용하지 않는다. 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nbc AS (SELECT p.p, x.broadcast_id FROM p JOIN bi.broadcast x ON x.started_at >= p.f AND x.started_at < p.t\n  WHERE (${broadcast}::bigint = 0 OR x.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR x.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR x.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv})))),\nw AS (SELECT DISTINCT ON (p.p, o.order_number) p.p, o.order_number, o.amount, o.quantity FROM bc p\n  JOIN broadcast_window_order o ON o.broadcast_id = p.broadcast_id WHERE (-1 IN (${product_ids:csv}) OR o.product_id IN (${product_ids:csv}))),\ns AS (SELECT COALESCE(SUM(quantity) FILTER (WHERE p = 'cur'), 0) AS cur, COALESCE(SUM(quantity) FILTER (WHERE p = 'prev'), 0) AS prev FROM w)\nSELECT ROUND(cur::numeric, 0) AS \"상품 총 거래 수량\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s",
-          "format": "table",
-          "rawQuery": true,
-          "editorMode": "code"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 112,
-      "gridPos": {
-        "x": 12,
-        "y": 17,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "방송 수",
-      "description": "선택 기간에 시작한 방송 수. 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nbc AS (SELECT p.p, x.broadcast_id FROM p JOIN bi.broadcast x ON x.started_at >= p.f AND x.started_at < p.t\n  WHERE (${broadcast}::bigint = 0 OR x.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR x.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR x.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv})))),\ns AS (SELECT COUNT(*) FILTER (WHERE p.p = 'cur') AS cur, COUNT(*) FILTER (WHERE p.p = 'prev') AS prev FROM bc p)\nSELECT ROUND(cur::numeric, 0) AS \"방송 수\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s",
-          "format": "table",
-          "rawQuery": true,
-          "editorMode": "code"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 113,
-      "gridPos": {
         "x": 18,
-        "y": 17,
+        "y": 7,
         "w": 6,
         "h": 5
       }
@@ -1526,7 +910,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 22,
+        "y": 12,
         "w": 24,
         "h": 9
       },
@@ -1588,7 +972,7 @@
       "id": 115,
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 21,
         "w": 12,
         "h": 8
       }
@@ -1637,7 +1021,7 @@
       "id": 116,
       "gridPos": {
         "x": 12,
-        "y": 31,
+        "y": 21,
         "w": 12,
         "h": 8
       }
@@ -1650,7 +1034,7 @@
       "id": 117,
       "gridPos": {
         "x": 0,
-        "y": 39,
+        "y": 29,
         "w": 24,
         "h": 1
       }
@@ -1727,7 +1111,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 30,
         "w": 12,
         "h": 7
       },
@@ -1817,7 +1201,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 40,
+        "y": 30,
         "w": 12,
         "h": 7
       },
@@ -1907,7 +1291,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 47,
+        "y": 37,
         "w": 12,
         "h": 7
       },
@@ -1995,7 +1379,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 47,
+        "y": 37,
         "w": 12,
         "h": 7
       },
@@ -2007,96 +1391,6 @@
             "uid": "pg-commercecore"
           },
           "rawSql": "WITH g AS (SELECT pg.id,\n  pg.coupon_id IS NOT NULL AND (('__all' IN (${seller:sqlstring}) AND '__all' IN (${category:sqlstring})) OR SUM(o.discount_amount) > 0) AS coupon_used,\n  SUM(o.total_amount) AS total, SUM(o.discount_amount) AS discount, SUM(o.payable_amount) AS payable,\n  COALESCE(SUM(rf.refunded), 0) AS refunded, COUNT(rf.order_id) > 0 AS has_refund\n  FROM payment_group pg\n  JOIN orders o ON o.payment_group_id = pg.id AND ('__all' IN (${seller:sqlstring}) OR o.seller_id_snapshot IN (${seller:sqlstring})) AND ('__all' IN (${category:sqlstring}) OR o.product_id_snapshot IN (SELECT id FROM product WHERE category IN (${category:sqlstring})))\n  LEFT JOIN (SELECT t.order_id, SUM(t.refund_amount) AS refunded FROM refund_target_order t JOIN refund_request q ON q.id = t.refund_request_id WHERE q.status = 'SUCCESS' GROUP BY t.order_id) rf ON rf.order_id = o.id\n  WHERE $__timeFilter(pg.created_at) AND pg.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING')\n  GROUP BY pg.id)\nSELECT CASE WHEN coupon_used THEN '쿠폰 사용' ELSE '쿠폰 미사용' END AS \"쿠폰\", COUNT(*) AS \"결제 완료 묶음\",\n  SUM(payable) AS \"결제 금액\", ROUND(AVG(payable)) AS \"객단가(할인 후)\", ROUND(AVG(total)) AS \"할인 전 객단가\",\n  ROUND(100.0 * SUM(discount) / NULLIF(SUM(total), 0), 1) AS \"할인율 %\"\nFROM g GROUP BY coupon_used ORDER BY coupon_used",
-          "format": "table",
-          "rawQuery": true,
-          "editorMode": "code"
-        }
-      ]
-    },
-    {
-      "type": "table",
-      "title": "방송 규모(최대 동시 시청자) × 구매 전환 · 방송 전체 상품 기준",
-      "description": "선택 기간에 시작한 방송을 최대 동시 시청자 구간으로 묶는다. 시청자 = 방송×사람, 구매자 = 그 방송에 귀속 주문이 있는 회원(비회원은 귀속 불가라 0). Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매·금액)을 센다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "id": 122,
-      "fieldConfig": {
-        "defaults": {
-          "noValue": "-"
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전환율 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "시청자당 거래액"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyKRW"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전환율 %"
-            },
-            "properties": [
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "gauge",
-                  "mode": "basic"
-                }
-              },
-              {
-                "id": "min",
-                "value": 0
-              },
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "blue"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 54,
-        "w": 24,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "rawSql": "WITH x AS (SELECT CASE WHEN b.peak_concurrent >= 30000 THEN 5 WHEN b.peak_concurrent >= 10000 THEN 4\n    WHEN b.peak_concurrent >= 2000 THEN 3 WHEN b.peak_concurrent >= 500 THEN 2 ELSE 1 END AS ord, b.broadcast_id\n  FROM bi.broadcast b WHERE $__timeFilter(b.started_at) AND (${broadcast}::bigint = 0 OR b.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR b.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR b.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv}))))\nSELECT (ARRAY['500명 미만','500~2,000명','2,000~1만 명','1만~3만 명','3만 명 이상'])[x.ord] AS \"최대 동시 시청자\", COUNT(DISTINCT x.broadcast_id) AS \"방송\", COUNT(*) AS \"시청자\", COUNT(*) FILTER (WHERE buyer) AS \"구매자\", ROUND(100.0 * COUNT(*) FILTER (WHERE buyer) / NULLIF(COUNT(*), 0), 2) AS \"전환율 %\", ROUND(SUM(amount)::numeric / NULLIF(COUNT(*), 0)) AS \"시청자당 거래액\"\nFROM x JOIN bi.viewer v ON v.broadcast_id = x.broadcast_id AND ('${viewer}' = 'ALL' OR v.member = ('${viewer}' = 'MEMBER')) GROUP BY x.ord ORDER BY x.ord",
           "format": "table",
           "rawQuery": true,
           "editorMode": "code"
@@ -2150,7 +1444,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 62,
+        "y": 44,
         "w": 24,
         "h": 7
       },
@@ -2169,148 +1463,6 @@
       ]
     },
     {
-      "type": "table",
-      "title": "요일 × 시작 시각 · 방송당 거래액 · 방송 전체 상품 기준",
-      "description": "방송 시작 요일·시각(KST)별 방송 1회당 귀속 거래액 평균. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매·금액)을 센다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "id": 124,
-      "fieldConfig": {
-        "defaults": {
-          "noValue": "-"
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": "/^(월|화|수|목|금|토|일)$/"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyKRW"
-              },
-              {
-                "id": "color",
-                "value": {
-                  "mode": "continuous-blues"
-                }
-              },
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-background",
-                  "mode": "gradient"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 69,
-        "w": 24,
-        "h": 7
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "rawSql": "WITH x AS (SELECT EXTRACT(hour FROM b.started_at AT TIME ZONE 'Asia/Seoul')::int AS hour,\n    EXTRACT(isodow FROM b.started_at AT TIME ZONE 'Asia/Seoul')::int AS dow, b.member_viewers, b.buyers, b.attributed_amount\n  FROM bi.broadcast b WHERE $__timeFilter(b.started_at) AND (${broadcast}::bigint = 0 OR b.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR b.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR b.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv}))))\nSELECT hour || '시' AS \"시작 시각\", ROUND(AVG(attributed_amount) FILTER (WHERE dow = 1)) AS \"월\", ROUND(AVG(attributed_amount) FILTER (WHERE dow = 2)) AS \"화\", ROUND(AVG(attributed_amount) FILTER (WHERE dow = 3)) AS \"수\", ROUND(AVG(attributed_amount) FILTER (WHERE dow = 4)) AS \"목\", ROUND(AVG(attributed_amount) FILTER (WHERE dow = 5)) AS \"금\", ROUND(AVG(attributed_amount) FILTER (WHERE dow = 6)) AS \"토\", ROUND(AVG(attributed_amount) FILTER (WHERE dow = 7)) AS \"일\" FROM x GROUP BY hour ORDER BY hour",
-          "format": "table",
-          "rawQuery": true,
-          "editorMode": "code"
-        }
-      ]
-    },
-    {
-      "type": "table",
-      "title": "판매자 × 카테고리 순매출",
-      "description": "선택 기간 순매출(성공 환불 차감). 판매자 ID 는 앞 8자·뒤 4자.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-commercecore"
-      },
-      "id": 125,
-      "fieldConfig": {
-        "defaults": {
-          "noValue": "-"
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "합계"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyKRW"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": "/^(패션|뷰티|식품|리빙|디지털|키즈|기타)$/"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyKRW"
-              },
-              {
-                "id": "color",
-                "value": {
-                  "mode": "continuous-blues"
-                }
-              },
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-background",
-                  "mode": "gradient"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 76,
-        "w": 24,
-        "h": 10
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-commercecore"
-          },
-          "rawSql": "WITH rf AS (SELECT t.order_id, SUM(t.refund_amount) AS refunded FROM refund_target_order t JOIN refund_request q ON q.id = t.refund_request_id\n  WHERE q.status = 'SUCCESS' GROUP BY t.order_id)\nSELECT left(o.seller_id_snapshot, 8) || '…' || right(o.seller_id_snapshot, 4) AS \"판매자\", SUM(o.payable_amount - COALESCE(rf.refunded, 0)) AS \"합계\",\n  SUM(o.payable_amount - COALESCE(rf.refunded, 0)) FILTER (WHERE pd.category = 'FASHION') AS \"패션\", SUM(o.payable_amount - COALESCE(rf.refunded, 0)) FILTER (WHERE pd.category = 'BEAUTY') AS \"뷰티\", SUM(o.payable_amount - COALESCE(rf.refunded, 0)) FILTER (WHERE pd.category = 'FOOD') AS \"식품\", SUM(o.payable_amount - COALESCE(rf.refunded, 0)) FILTER (WHERE pd.category = 'LIVING') AS \"리빙\", SUM(o.payable_amount - COALESCE(rf.refunded, 0)) FILTER (WHERE pd.category = 'DIGITAL') AS \"디지털\", SUM(o.payable_amount - COALESCE(rf.refunded, 0)) FILTER (WHERE pd.category = 'KIDS') AS \"키즈\", SUM(o.payable_amount - COALESCE(rf.refunded, 0)) FILTER (WHERE pd.category = 'ETC') AS \"기타\"\nFROM orders o JOIN product pd ON pd.id = o.product_id_snapshot LEFT JOIN rf ON rf.order_id = o.id\nWHERE $__timeFilter(o.created_at) AND o.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING') AND ('__all' IN (${seller:sqlstring}) OR o.seller_id_snapshot IN (${seller:sqlstring})) AND ('__all' IN (${category:sqlstring}) OR o.product_id_snapshot IN (SELECT id FROM product WHERE category IN (${category:sqlstring})))\nGROUP BY o.seller_id_snapshot ORDER BY 2 DESC LIMIT 30",
-          "format": "table",
-          "rawQuery": true,
-          "editorMode": "code"
-        }
-      ]
-    },
-    {
       "type": "row",
       "title": "라이브 · 시청 유지 (L1)",
       "collapsed": false,
@@ -2318,86 +1470,9 @@
       "id": 6,
       "gridPos": {
         "x": 0,
-        "y": 86,
+        "y": 51,
         "w": 24,
         "h": 1
-      }
-    },
-    {
-      "type": "stat",
-      "title": "평균 시청 시간",
-      "description": "시청자 = 방송×사람, 시청 분 = 시청 기록 분 행 수, 시청 시작 시각 기준 기간. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nx AS (SELECT p.p, v.minutes FROM p JOIN bi.viewer v ON v.first_seen >= p.f AND v.first_seen < p.t\n  WHERE (${broadcast}::bigint = 0 OR v.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR v.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR v.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv}))) AND ('${viewer}' = 'ALL' OR v.member = ('${viewer}' = 'MEMBER'))),\ns AS (SELECT AVG(minutes) FILTER (WHERE p = 'cur') AS cur, AVG(minutes) FILTER (WHERE p = 'prev') AS prev FROM x)\nSELECT ROUND(cur::numeric, 1) AS \"평균 시청 시간(분)\", ROUND(prev::numeric, 1) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "min",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 7,
-      "gridPos": {
-        "x": 0,
-        "y": 87,
-        "w": 6,
-        "h": 5
       }
     },
     {
@@ -2471,164 +1546,10 @@
       },
       "id": 8,
       "gridPos": {
-        "x": 6,
-        "y": 87,
+        "x": 0,
+        "y": 52,
         "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "시청자 수",
-      "description": "시청자 = 방송×사람, 시청 분 = 시청 기록 분 행 수, 시청 시작 시각 기준 기간. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nx AS (SELECT p.p, v.minutes FROM p JOIN bi.viewer v ON v.first_seen >= p.f AND v.first_seen < p.t\n  WHERE (${broadcast}::bigint = 0 OR v.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR v.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR v.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv}))) AND ('${viewer}' = 'ALL' OR v.member = ('${viewer}' = 'MEMBER'))),\ns AS (SELECT COUNT(*) FILTER (WHERE p = 'cur') AS cur, COUNT(*) FILTER (WHERE p = 'prev') AS prev FROM x)\nSELECT ROUND(cur::numeric, 0) AS \"시청자 수\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "-",
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 9,
-      "gridPos": {
-        "x": 12,
-        "y": 87,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "잔존 시청자 (선택 방송 · 기간)",
-      "description": "선택 방송·기간의 고유 시청자와 평균 시청 분. 시청자 = 방송×사람, 시청 분 = 시청 기록 분 행 수, 시청 시작 시각 기준 기간. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "SELECT COUNT(DISTINCT v.person) AS \"고유 시청자\", ROUND(AVG(v.minutes), 1) AS \"평균 시청(분)\" FROM bi.viewer v WHERE $__timeFilter(v.first_seen) AND (${broadcast}::bigint = 0 OR v.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR v.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR v.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv}))) AND ('${viewer}' = 'ALL' OR v.member = ('${viewer}' = 'MEMBER'))"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "-",
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "평균 시청(분)"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "suffix: 분"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 10,
-      "gridPos": {
-        "x": 18,
-        "y": 87,
-        "w": 6,
-        "h": 5
+        "h": 9
       }
     },
     {
@@ -2692,9 +1613,9 @@
       },
       "id": 11,
       "gridPos": {
-        "x": 0,
-        "y": 92,
-        "w": 24,
+        "x": 6,
+        "y": 52,
+        "w": 18,
         "h": 9
       }
     },
@@ -2706,7 +1627,7 @@
       "id": 12,
       "gridPos": {
         "x": 0,
-        "y": 101,
+        "y": 61,
         "w": 24,
         "h": 1
       }
@@ -2783,7 +1704,7 @@
       "id": 13,
       "gridPos": {
         "x": 0,
-        "y": 102,
+        "y": 62,
         "w": 12,
         "h": 5
       }
@@ -2860,7 +1781,7 @@
       "id": 14,
       "gridPos": {
         "x": 12,
-        "y": 102,
+        "y": 62,
         "w": 12,
         "h": 5
       }
@@ -2985,422 +1906,20 @@
       "id": 15,
       "gridPos": {
         "x": 0,
-        "y": 107,
+        "y": 67,
         "w": 24,
         "h": 9
       }
     },
     {
       "type": "row",
-      "title": "라이브 · 시청 → 구매 (L3)",
-      "collapsed": false,
-      "panels": [],
-      "id": 16,
-      "gridPos": {
-        "x": 0,
-        "y": 116,
-        "w": 24,
-        "h": 1
-      }
-    },
-    {
-      "type": "stat",
-      "title": "귀속 주문 수",
-      "description": "broadcast_attributed_order 행 수(주문 항목 단위, paid_at 기준). 로그인 상태의 상품 상세/바로 구매 클릭 후 24시간 안에 결제 성공한 같은 상품 주문만 잡힌다. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\na AS (SELECT p.p, a.amount FROM p JOIN broadcast_attributed_order a ON a.paid_at >= p.f AND a.paid_at < p.t\n  WHERE (${broadcast}::bigint = 0 OR a.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR a.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR a.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv}))) AND (-1 IN (${product_ids:csv}) OR a.product_id IN (${product_ids:csv})) AND '${viewer}' <> 'GUEST'),\ns AS (SELECT COUNT(*) FILTER (WHERE p = 'cur') AS cur, COUNT(*) FILTER (WHERE p = 'prev') AS prev FROM a)\nSELECT ROUND(cur::numeric, 0) AS \"귀속 주문 수\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "-",
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 17,
-      "gridPos": {
-        "x": 0,
-        "y": 117,
-        "w": 8,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "시청→구매 전환율 (전체 시청자) · 방송 전체 상품 기준",
-      "description": "전체 시청자(방송×사람) 중 그 방송에 귀속 주문이 있는 비율. 비로그인 시청자는 귀속할 수 없어 분모에만 들어간다. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매·금액)을 센다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\ns AS (SELECT 100.0 * COUNT(*) FILTER (WHERE p.p = 'cur' AND v.buyer) / NULLIF(COUNT(*) FILTER (WHERE p.p = 'cur'), 0) AS cur, 100.0 * COUNT(*) FILTER (WHERE p.p = 'prev' AND v.buyer) / NULLIF(COUNT(*) FILTER (WHERE p.p = 'prev'), 0) AS prev\n  FROM p JOIN bi.viewer v ON v.first_seen >= p.f AND v.first_seen < p.t WHERE (${broadcast}::bigint = 0 OR v.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR v.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR v.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv}))) AND ('${viewer}' = 'ALL' OR v.member = ('${viewer}' = 'MEMBER')))\nSELECT ROUND(cur::numeric, 1) AS \"전환율(전체 시청자)\", ROUND(prev::numeric, 1) AS \"전월 같은 기간\", ROUND((cur - prev)::numeric, 1) AS \"전월 대비 %p\" FROM s"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %p"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "suffix:%p"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 18,
-      "gridPos": {
-        "x": 8,
-        "y": 117,
-        "w": 8,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "방송 기여 객단가",
-      "description": "방송 기여 매출 ÷ 귀속 주문 수(주문 항목 단위). 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\na AS (SELECT p.p, a.amount FROM p JOIN broadcast_attributed_order a ON a.paid_at >= p.f AND a.paid_at < p.t\n  WHERE (${broadcast}::bigint = 0 OR a.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR a.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR a.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv}))) AND (-1 IN (${product_ids:csv}) OR a.product_id IN (${product_ids:csv})) AND '${viewer}' <> 'GUEST'),\ns AS (SELECT AVG(amount) FILTER (WHERE p = 'cur') AS cur, AVG(amount) FILTER (WHERE p = 'prev') AS prev FROM a)\nSELECT ROUND(cur::numeric, 0) AS \"기여 객단가\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyKRW",
-          "noValue": "-",
-          "decimals": 2,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "horizontal",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 20
-        }
-      },
-      "id": 19,
-      "gridPos": {
-        "x": 16,
-        "y": 117,
-        "w": 8,
-        "h": 5
-      }
-    },
-    {
-      "type": "table",
-      "title": "방송별 요약 (방송 전체 기간 · 방송 전체 상품 기준)",
-      "description": "선택 기간에 시작한 방송(방송을 고르면 그 방송)별 시청·전환·기여 매출. 전환율 = 귀속 주문이 있는 시청 회원 ÷ 로그인 시청자. 최근 50개. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매·금액)을 센다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "SELECT x.broadcast_id AS \"방송 ID\", x.title AS \"제목\", x.status AS \"상태\", x.started_at AS \"시작\", x.viewers AS \"시청자\", x.member_viewers AS \"로그인 시청자\",\n  ROUND(x.watch_minutes::numeric / NULLIF(x.viewers, 0), 1) AS \"평균 시청(분)\", x.peak_concurrent AS \"최대 동시\", x.buyers AS \"구매자\",\n  ROUND(100.0 * x.buyers / NULLIF(x.member_viewers, 0), 1) AS \"전환율 %\", x.attributed_orders AS \"귀속 주문\", x.attributed_amount AS \"기여 매출\"\nFROM bi.broadcast x WHERE ((${broadcast}::bigint = 0 AND $__timeFilter(x.started_at)) OR x.broadcast_id = ${broadcast}::bigint) AND (${broadcast}::bigint = 0 OR x.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR x.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR x.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv})))\nORDER BY x.started_at DESC LIMIT 50"
-        }
-      ],
-      "transformations": [],
-      "fieldConfig": {
-        "defaults": {
-          "noValue": "-"
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "1분 잔존율 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전환율 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "기여 매출"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyKRW"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "시작"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "dateTimeAsLocal"
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm"
-      },
-      "id": 20,
-      "gridPos": {
-        "x": 0,
-        "y": 122,
-        "w": 24,
-        "h": 8
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "일별 방송 기여 매출 (전주 같은 요일 비교)",
-      "description": "서울 시각 기준 일별 broadcast_attributed_order.amount 합. 점선 비교용 계열은 7일 전 같은 요일 값이다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "time_series",
-          "rawSql": "WITH d AS (SELECT generate_series(date_trunc('day', $__timeFrom()::timestamptz AT TIME ZONE 'Asia/Seoul'),\n  date_trunc('day', $__timeTo()::timestamptz AT TIME ZONE 'Asia/Seoul'), interval '1 day') AS day),\na AS (SELECT date_trunc('day', paid_at AT TIME ZONE 'Asia/Seoul') AS day, SUM(amount) AS amount FROM broadcast_attributed_order\n  WHERE paid_at >= $__timeFrom()::timestamptz - interval '8 days' AND paid_at < $__timeTo()::timestamptz AND (${broadcast}::bigint = 0 OR broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv})))\n  AND (-1 IN (${product_ids:csv}) OR product_id IN (${product_ids:csv})) AND '${viewer}' <> 'GUEST' GROUP BY 1)\nSELECT d.day AT TIME ZONE 'Asia/Seoul' AS time, COALESCE(cur.amount, 0) AS \"기여 매출\", COALESCE(prev.amount, 0) AS \"전주 같은 요일\"\nFROM d LEFT JOIN a cur ON cur.day = d.day LEFT JOIN a prev ON prev.day = d.day - interval '7 days' ORDER BY 1"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyKRW",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "auto"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전주 같은 요일"
-            },
-            "properties": [
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    10,
-                    10
-                  ]
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "id": 21,
-      "gridPos": {
-        "x": 0,
-        "y": 130,
-        "w": 24,
-        "h": 8
-      }
-    },
-    {
-      "type": "row",
-      "title": "라이브 · 프로모션 (L4)",
+      "title": "라이브 · 프로모션 (방송 안 쿠폰 배너)",
       "collapsed": false,
       "panels": [],
       "id": 22,
       "gridPos": {
         "x": 0,
-        "y": 138,
+        "y": 76,
         "w": 24,
         "h": 1
       }
@@ -3477,85 +1996,8 @@
       "id": 23,
       "gridPos": {
         "x": 0,
-        "y": 139,
-        "w": 8,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "프로모션 X 닫기 비율",
-      "description": "PROMOTION_CLOSE 건수 ÷ PROMOTION_IMPRESSION 건수. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-live"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-live"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nx AS (SELECT p.p, h.type, h.cnt FROM p JOIN bi.hourly h ON h.bucket >= date_trunc('hour', p.f) AND h.bucket < p.t\n  WHERE h.type IN ('PROMOTION_IMPRESSION','PROMOTION_CLOSE') AND (${broadcast}::bigint = 0 OR h.broadcast_id = ${broadcast}::bigint) AND ('__all' IN (${seller:sqlstring}) OR h.broadcast_id IN (SELECT id FROM broadcast WHERE seller_id IN (${seller:sqlstring}))) AND (-1 IN (${category_ids:csv}) OR h.broadcast_id IN (SELECT broadcast_id FROM broadcast_product WHERE product_id IN (${category_ids:csv}))) AND ('${viewer}' = 'ALL' OR h.member = ('${viewer}' = 'MEMBER'))),\ns AS (SELECT 100.0 * SUM(cnt) FILTER (WHERE p = 'cur' AND type = 'PROMOTION_CLOSE') / NULLIF(SUM(cnt) FILTER (WHERE p = 'cur' AND type = 'PROMOTION_IMPRESSION'), 0) AS cur,\n  100.0 * SUM(cnt) FILTER (WHERE p = 'prev' AND type = 'PROMOTION_CLOSE') / NULLIF(SUM(cnt) FILTER (WHERE p = 'prev' AND type = 'PROMOTION_IMPRESSION'), 0) AS prev FROM x)\nSELECT ROUND(cur::numeric, 1) AS \"닫기 비율\", ROUND(prev::numeric, 1) AS \"전월 같은 기간\", ROUND((cur - prev)::numeric, 1) AS \"전월 대비 %p\" FROM s"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %p"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "suffix:%p"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 24,
-      "gridPos": {
-        "x": 8,
-        "y": 139,
-        "w": 8,
+        "y": 77,
+        "w": 12,
         "h": 5
       }
     },
@@ -3630,9 +2072,9 @@
       },
       "id": 25,
       "gridPos": {
-        "x": 16,
-        "y": 139,
-        "w": 8,
+        "x": 12,
+        "y": 77,
+        "w": 12,
         "h": 5
       }
     },
@@ -3684,7 +2126,7 @@
       "id": 26,
       "gridPos": {
         "x": 0,
-        "y": 144,
+        "y": 82,
         "w": 8,
         "h": 8
       }
@@ -3773,9 +2215,354 @@
       "id": 27,
       "gridPos": {
         "x": 8,
-        "y": 144,
+        "y": 82,
         "w": 16,
         "h": 8
+      }
+    },
+    {
+      "type": "row",
+      "title": "홈 광고 배너 · 브랜드 광고(상단·하단)와 Today’s Brand 기획전 배너 (데모 합성 데이터)",
+      "collapsed": false,
+      "panels": [],
+      "id": 128,
+      "gridPos": {
+        "x": 0,
+        "y": 90,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "barchart",
+      "title": "브랜드 광고 · 위치별 클릭률과 클릭 후 구매 전환율",
+      "description": "수분결·코지홈 브랜드 광고가 상단(추천 상품 아래)에 걸렸을 때와 하단(Today’s Brand 아래)에 걸렸을 때를 비교한다. 두 배너는 매주 자리를 맞바꿔 브랜드 차이가 섞이지 않는다. 클릭률 = 클릭 ÷ 노출. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출·클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자·카테고리·방송 필터는 적용하지 않는다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-commercecore"
+      },
+      "id": 129,
+      "gridPos": {
+        "x": 0,
+        "y": 91,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-commercecore"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH i AS (SELECT d.position, SUM(d.impressions) AS impressions FROM ad_banner_daily d JOIN ad_banner b ON b.key = d.banner_key WHERE b.kind = 'BRAND' AND d.day >= ($__timeFrom() AT TIME ZONE 'Asia/Seoul')::date AND d.day < ($__timeTo() AT TIME ZONE 'Asia/Seoul')::date + 1 GROUP BY d.position),\nc AS (SELECT k.banner_key, k.position, k.member_id, k.clicked_at, (k.member_id IS NOT NULL AND EXISTS (SELECT 1 FROM orders o WHERE o.member_id = k.member_id AND o.created_at >= k.clicked_at AND o.created_at < k.clicked_at + interval '24 hours' AND o.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING'))) AS bought FROM ad_banner_click k JOIN ad_banner b ON b.key = k.banner_key WHERE b.kind = 'BRAND' AND $__timeFilter(k.clicked_at)),\ns AS (SELECT position, COUNT(*) AS clicks, COUNT(member_id) AS member_clicks, COUNT(*) FILTER (WHERE bought) AS buys FROM c GROUP BY position)\nSELECT CASE i.position WHEN 'TOP' THEN '상단 (추천 상품 아래)' WHEN 'BOTTOM' THEN '하단 (Today''s Brand 아래)' ELSE substr(i.position, 2) || '페이지' END AS \"위치\", ROUND(100.0 * COALESCE(s.clicks, 0) / NULLIF(i.impressions, 0), 2) AS \"클릭률 %\", ROUND(100.0 * s.buys / NULLIF(s.member_clicks, 0), 1) AS \"클릭 후 구매 전환율 %\"\nFROM i LEFT JOIN s USING (position) ORDER BY CASE i.position WHEN 'TOP' THEN 0 WHEN 'BOTTOM' THEN 1 ELSE 2 END, i.position"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "-",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "위치",
+        "orientation": "vertical",
+        "showValue": "always",
+        "groupWidth": 0.6,
+        "barWidth": 0.9,
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "브랜드 광고 · 일별 클릭률 (상단 vs 하단)",
+      "description": "서울 날짜별 자리별 클릭률. 주마다 자리에 걸린 브랜드가 바뀌어도 상단·하단 차이가 유지되는지 본다. 데모 합성 데이터: 서비스에는 아직 배너 노출·클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자·카테고리·방송 필터는 적용하지 않는다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-commercecore"
+      },
+      "id": 130,
+      "gridPos": {
+        "x": 8,
+        "y": 91,
+        "w": 16,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-commercecore"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH i AS (SELECT d.day, d.position, SUM(d.impressions) AS impressions FROM ad_banner_daily d JOIN ad_banner b ON b.key = d.banner_key WHERE b.kind = 'BRAND' AND d.day >= ($__timeFrom() AT TIME ZONE 'Asia/Seoul')::date AND d.day < ($__timeTo() AT TIME ZONE 'Asia/Seoul')::date + 1 GROUP BY d.day, d.position),\nc AS (SELECT k.banner_key, k.position, k.member_id, k.clicked_at, (k.member_id IS NOT NULL AND EXISTS (SELECT 1 FROM orders o WHERE o.member_id = k.member_id AND o.created_at >= k.clicked_at AND o.created_at < k.clicked_at + interval '24 hours' AND o.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING'))) AS bought FROM ad_banner_click k JOIN ad_banner b ON b.key = k.banner_key WHERE b.kind = 'BRAND' AND $__timeFilter(k.clicked_at)),\ns AS (SELECT (c.clicked_at AT TIME ZONE 'Asia/Seoul')::date AS day, position, COUNT(*) AS clicks FROM c GROUP BY 1, 2)\nSELECT i.day::timestamp AT TIME ZONE 'Asia/Seoul' AS time,\n  ROUND(100.0 * SUM(s.clicks) FILTER (WHERE i.position = 'TOP') / NULLIF(SUM(i.impressions) FILTER (WHERE i.position = 'TOP'), 0), 2) AS \"상단\",\n  ROUND(100.0 * SUM(s.clicks) FILTER (WHERE i.position = 'BOTTOM') / NULLIF(SUM(i.impressions) FILTER (WHERE i.position = 'BOTTOM'), 0), 2) AS \"하단\"\nFROM i LEFT JOIN s USING (day, position) GROUP BY i.day ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "title": "브랜드 광고 · 브랜드 × 위치",
+      "description": "브랜드마다 상단·하단에 걸린 날의 노출·클릭·전환. 위치 효과와 브랜드 효과를 나눠 본다. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출·클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자·카테고리·방송 필터는 적용하지 않는다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-commercecore"
+      },
+      "id": 131,
+      "gridPos": {
+        "x": 0,
+        "y": 99,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-commercecore"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH i AS (SELECT d.banner_key, d.position, SUM(d.impressions) AS impressions FROM ad_banner_daily d JOIN ad_banner b ON b.key = d.banner_key WHERE b.kind = 'BRAND' AND d.day >= ($__timeFrom() AT TIME ZONE 'Asia/Seoul')::date AND d.day < ($__timeTo() AT TIME ZONE 'Asia/Seoul')::date + 1 GROUP BY d.banner_key, d.position),\nc AS (SELECT k.banner_key, k.position, k.member_id, k.clicked_at, (k.member_id IS NOT NULL AND EXISTS (SELECT 1 FROM orders o WHERE o.member_id = k.member_id AND o.created_at >= k.clicked_at AND o.created_at < k.clicked_at + interval '24 hours' AND o.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING'))) AS bought FROM ad_banner_click k JOIN ad_banner b ON b.key = k.banner_key WHERE b.kind = 'BRAND' AND $__timeFilter(k.clicked_at)),\ns AS (SELECT banner_key, position, COUNT(*) AS clicks, COUNT(member_id) AS member_clicks, COUNT(*) FILTER (WHERE bought) AS buys FROM c GROUP BY banner_key, position)\nSELECT b.title AS \"브랜드 광고\", CASE i.position WHEN 'TOP' THEN '상단 (추천 상품 아래)' WHEN 'BOTTOM' THEN '하단 (Today''s Brand 아래)' ELSE substr(i.position, 2) || '페이지' END AS \"위치\", i.impressions AS \"노출\", COALESCE(s.clicks, 0) AS \"클릭\", ROUND(100.0 * COALESCE(s.clicks, 0) / NULLIF(i.impressions, 0), 2) AS \"클릭률 %\", ROUND(100.0 * s.buys / NULLIF(s.member_clicks, 0), 1) AS \"클릭 후 구매 전환율 %\", COALESCE(s.member_clicks, 0) AS \"로그인 클릭\", COALESCE(s.buys, 0) AS \"구매로 이어진 클릭\"\nFROM i JOIN ad_banner b ON b.key = i.banner_key LEFT JOIN s USING (banner_key, position) ORDER BY b.title, i.position DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "-"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭률 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭 후 구매 전환율 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "type": "barchart",
+      "title": "기획전 배너 · 페이지별 클릭률과 클릭 후 구매 전환율",
+      "description": "Today’s Brand 기획전 배너는 한 페이지에 2장, 최대 3페이지이고 새로 시작한 기획전이 앞 페이지에 온다. 몇 번째 페이지에 걸렸는지에 따른 차이. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출·클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자·카테고리·방송 필터는 적용하지 않는다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-commercecore"
+      },
+      "id": 132,
+      "gridPos": {
+        "x": 0,
+        "y": 105,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-commercecore"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH i AS (SELECT d.position, SUM(d.impressions) AS impressions FROM ad_banner_daily d JOIN ad_banner b ON b.key = d.banner_key WHERE b.kind = 'EXHIBITION' AND d.day >= ($__timeFrom() AT TIME ZONE 'Asia/Seoul')::date AND d.day < ($__timeTo() AT TIME ZONE 'Asia/Seoul')::date + 1 GROUP BY d.position),\nc AS (SELECT k.banner_key, k.position, k.member_id, k.clicked_at, (k.member_id IS NOT NULL AND EXISTS (SELECT 1 FROM orders o WHERE o.member_id = k.member_id AND o.created_at >= k.clicked_at AND o.created_at < k.clicked_at + interval '24 hours' AND o.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING'))) AS bought FROM ad_banner_click k JOIN ad_banner b ON b.key = k.banner_key WHERE b.kind = 'EXHIBITION' AND $__timeFilter(k.clicked_at)),\ns AS (SELECT position, COUNT(*) AS clicks, COUNT(member_id) AS member_clicks, COUNT(*) FILTER (WHERE bought) AS buys FROM c GROUP BY position)\nSELECT CASE i.position WHEN 'TOP' THEN '상단 (추천 상품 아래)' WHEN 'BOTTOM' THEN '하단 (Today''s Brand 아래)' ELSE substr(i.position, 2) || '페이지' END AS \"위치\", ROUND(100.0 * COALESCE(s.clicks, 0) / NULLIF(i.impressions, 0), 2) AS \"클릭률 %\", ROUND(100.0 * s.buys / NULLIF(s.member_clicks, 0), 1) AS \"클릭 후 구매 전환율 %\"\nFROM i LEFT JOIN s USING (position) ORDER BY CASE i.position WHEN 'TOP' THEN 0 WHEN 'BOTTOM' THEN 1 ELSE 2 END, i.position"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "-",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "위치",
+        "orientation": "vertical",
+        "showValue": "always",
+        "groupWidth": 0.6,
+        "barWidth": 0.9,
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "기획전 배너 · 일별 클릭률과 클릭 후 구매 전환율",
+      "description": "서울 날짜별 기획전 배너 전체의 클릭률과 클릭 후 구매 전환율. 기획전이 바뀌는 날 흐름이 달라진다. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출·클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자·카테고리·방송 필터는 적용하지 않는다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-commercecore"
+      },
+      "id": 133,
+      "gridPos": {
+        "x": 8,
+        "y": 105,
+        "w": 16,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-commercecore"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH i AS (SELECT d.day, SUM(d.impressions) AS impressions FROM ad_banner_daily d JOIN ad_banner b ON b.key = d.banner_key WHERE b.kind = 'EXHIBITION' AND d.day >= ($__timeFrom() AT TIME ZONE 'Asia/Seoul')::date AND d.day < ($__timeTo() AT TIME ZONE 'Asia/Seoul')::date + 1 GROUP BY d.day),\nc AS (SELECT k.banner_key, k.position, k.member_id, k.clicked_at, (k.member_id IS NOT NULL AND EXISTS (SELECT 1 FROM orders o WHERE o.member_id = k.member_id AND o.created_at >= k.clicked_at AND o.created_at < k.clicked_at + interval '24 hours' AND o.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING'))) AS bought FROM ad_banner_click k JOIN ad_banner b ON b.key = k.banner_key WHERE b.kind = 'EXHIBITION' AND $__timeFilter(k.clicked_at)),\ns AS (SELECT (c.clicked_at AT TIME ZONE 'Asia/Seoul')::date AS day, COUNT(*) AS clicks, COUNT(member_id) AS member_clicks, COUNT(*) FILTER (WHERE bought) AS buys FROM c GROUP BY 1)\nSELECT i.day::timestamp AT TIME ZONE 'Asia/Seoul' AS time, ROUND(100.0 * COALESCE(s.clicks, 0) / NULLIF(i.impressions, 0), 2) AS \"클릭률\", ROUND(100.0 * s.buys / NULLIF(s.member_clicks, 0), 1) AS \"클릭 후 구매 전환율\"\nFROM i LEFT JOIN s USING (day) ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "title": "기획전 배너별 성과",
+      "description": "선택 기간에 걸린 기획전 배너별 노출·클릭·전환, 클릭률 높은 순. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출·클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자·카테고리·방송 필터는 적용하지 않는다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-commercecore"
+      },
+      "id": 134,
+      "gridPos": {
+        "x": 0,
+        "y": 113,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-commercecore"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH i AS (SELECT d.banner_key, SUM(d.impressions) AS impressions, COUNT(DISTINCT d.day) AS days FROM ad_banner_daily d JOIN ad_banner b ON b.key = d.banner_key WHERE b.kind = 'EXHIBITION' AND d.day >= ($__timeFrom() AT TIME ZONE 'Asia/Seoul')::date AND d.day < ($__timeTo() AT TIME ZONE 'Asia/Seoul')::date + 1 GROUP BY d.banner_key),\nc AS (SELECT k.banner_key, k.position, k.member_id, k.clicked_at, (k.member_id IS NOT NULL AND EXISTS (SELECT 1 FROM orders o WHERE o.member_id = k.member_id AND o.created_at >= k.clicked_at AND o.created_at < k.clicked_at + interval '24 hours' AND o.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING'))) AS bought FROM ad_banner_click k JOIN ad_banner b ON b.key = k.banner_key WHERE b.kind = 'EXHIBITION' AND $__timeFilter(k.clicked_at)),\ns AS (SELECT banner_key, COUNT(*) AS clicks, COUNT(member_id) AS member_clicks, COUNT(*) FILTER (WHERE bought) AS buys FROM c GROUP BY banner_key)\nSELECT b.title AS \"기획전 배너\", i.days AS \"걸린 날\", i.impressions AS \"노출\", COALESCE(s.clicks, 0) AS \"클릭\", ROUND(100.0 * COALESCE(s.clicks, 0) / NULLIF(i.impressions, 0), 2) AS \"클릭률 %\", ROUND(100.0 * s.buys / NULLIF(s.member_clicks, 0), 1) AS \"클릭 후 구매 전환율 %\", COALESCE(s.member_clicks, 0) AS \"로그인 클릭\", COALESCE(s.buys, 0) AS \"구매로 이어진 클릭\"\nFROM i JOIN ad_banner b ON b.key = i.banner_key LEFT JOIN s USING (banner_key) ORDER BY \"클릭률 %\" DESC NULLS LAST"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "-"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭률 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭 후 구매 전환율 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
       }
     },
     {
@@ -3786,7 +2573,7 @@
       "id": 28,
       "gridPos": {
         "x": 0,
-        "y": 152,
+        "y": 122,
         "w": 24,
         "h": 1
       }
@@ -3863,7 +2650,7 @@
       "id": 29,
       "gridPos": {
         "x": 0,
-        "y": 153,
+        "y": 123,
         "w": 8,
         "h": 5
       }
@@ -3940,7 +2727,7 @@
       "id": 30,
       "gridPos": {
         "x": 8,
-        "y": 153,
+        "y": 123,
         "w": 8,
         "h": 5
       }
@@ -4017,7 +2804,7 @@
       "id": 31,
       "gridPos": {
         "x": 16,
-        "y": 153,
+        "y": 123,
         "w": 8,
         "h": 5
       }
@@ -4086,15 +2873,15 @@
       "id": 32,
       "gridPos": {
         "x": 0,
-        "y": 158,
-        "w": 14,
+        "y": 128,
+        "w": 18,
         "h": 8
       }
     },
     {
-      "type": "table",
-      "title": "월별 매출 (최근 12개월, 전월 대비)",
-      "description": "결제 완료 주문 항목(orders.status PAID·PARTIALLY_REFUNDED·REFUNDED·CANCEL_PENDING)의 payable_amount(쿠폰 할인 후)에서 성공 환불액(refund_target_order, refund_request SUCCESS)을 뺀 순매출. 주문 생성 시각(orders.created_at) 기준이라 이후 환불은 원래 주문일에서 빠진다. 시간 선택과 무관하게 서울 기준 최근 12개월. 객단가 = 순매출 ÷ 주문 수.",
+      "type": "stat",
+      "title": "쿠폰 사용 주문 비중",
+      "description": "결제 완료 payment_group 중 coupon_id 가 있는 비율(건수). 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다. 판매자·카테고리를 고르면 그 항목이 있는 묶음에서 그 항목의 금액·환불·쿠폰 할인만 센다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -4109,124 +2896,62 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH m AS (SELECT generate_series(date_trunc('month', now() AT TIME ZONE 'Asia/Seoul') - interval '11 months', date_trunc('month', now() AT TIME ZONE 'Asia/Seoul'), interval '1 month') AS month),\nx AS (SELECT date_trunc('month', o.created_at AT TIME ZONE 'Asia/Seoul') AS month, o.payment_group_id, SUM(o.payable_amount - COALESCE(rf.refunded, 0)) AS net FROM orders o\n  LEFT JOIN (SELECT t.order_id, SUM(t.refund_amount) AS refunded FROM refund_target_order t JOIN refund_request q ON q.id = t.refund_request_id WHERE q.status = 'SUCCESS' GROUP BY t.order_id) rf ON rf.order_id = o.id\n  WHERE o.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING') AND o.created_at >= (date_trunc('month', now() AT TIME ZONE 'Asia/Seoul') - interval '11 months') AT TIME ZONE 'Asia/Seoul'\n  AND ('__all' IN (${seller:sqlstring}) OR o.seller_id_snapshot IN (${seller:sqlstring})) AND ('__all' IN (${category:sqlstring}) OR o.product_id_snapshot IN (SELECT id FROM product WHERE category IN (${category:sqlstring}))) GROUP BY 1, 2),\nt AS (SELECT m.month, COALESCE(SUM(x.net), 0) AS net, COUNT(x.payment_group_id) AS orders FROM m LEFT JOIN x ON x.month = m.month GROUP BY m.month)\nSELECT to_char(month, 'YYYY-MM') AS \"월\", net AS \"순매출\", orders AS \"주문 수\", ROUND(net::numeric / NULLIF(orders, 0)) AS \"객단가\",\n  ROUND(100.0 * (net - LAG(net) OVER w) / NULLIF(LAG(net) OVER w, 0), 1) AS \"매출 전월 대비 %\",\n  ROUND(100.0 * (orders - LAG(orders) OVER w) / NULLIF(LAG(orders) OVER w, 0), 1) AS \"주문 전월 대비 %\"\nFROM t WINDOW w AS (ORDER BY month) ORDER BY month DESC"
+          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\ng AS (SELECT p.p, pg.id,\n  pg.coupon_id IS NOT NULL AND (('__all' IN (${seller:sqlstring}) AND '__all' IN (${category:sqlstring})) OR SUM(o.discount_amount) > 0) AS coupon_used,\n  SUM(o.total_amount) AS total, SUM(o.discount_amount) AS discount, SUM(o.payable_amount) AS payable,\n  COALESCE(SUM(rf.refunded), 0) AS refunded, COUNT(rf.order_id) > 0 AS has_refund\n  FROM p JOIN payment_group pg ON pg.created_at >= p.f AND pg.created_at < p.t\n  JOIN orders o ON o.payment_group_id = pg.id AND ('__all' IN (${seller:sqlstring}) OR o.seller_id_snapshot IN (${seller:sqlstring})) AND ('__all' IN (${category:sqlstring}) OR o.product_id_snapshot IN (SELECT id FROM product WHERE category IN (${category:sqlstring})))\n  LEFT JOIN (SELECT t.order_id, SUM(t.refund_amount) AS refunded FROM refund_target_order t JOIN refund_request q ON q.id = t.refund_request_id WHERE q.status = 'SUCCESS' GROUP BY t.order_id) rf ON rf.order_id = o.id\n  WHERE pg.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING')\n  GROUP BY p.p, pg.id),\ns AS (SELECT 100.0 * COUNT(*) FILTER (WHERE p = 'cur' AND coupon_used) / NULLIF(COUNT(*) FILTER (WHERE p = 'cur'), 0) AS cur,\n  100.0 * COUNT(*) FILTER (WHERE p = 'prev' AND coupon_used) / NULLIF(COUNT(*) FILTER (WHERE p = 'prev'), 0) AS prev FROM g)\nSELECT ROUND(cur::numeric, 1) AS \"쿠폰 사용 비중\", ROUND(prev::numeric, 1) AS \"전월 같은 기간\", ROUND((cur - prev)::numeric, 1) AS \"전월 대비 %p\" FROM s"
         }
       ],
-      "transformations": [],
       "fieldConfig": {
         "defaults": {
-          "noValue": "-"
+          "unit": "percent",
+          "noValue": "-",
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
         },
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "순매출"
+              "options": "전월 대비 %p"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "currencyKRW"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "객단가"
-            },
-            "properties": [
+                "value": "suffix:%p"
+              },
               {
-                "id": "unit",
-                "value": "currencyKRW"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "매출 전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "주문 전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
+                "id": "decimals",
+                "value": 1
               }
             ]
           }
         ]
       },
       "options": {
-        "showHeader": true,
-        "cellHeight": "sm"
-      },
-      "id": 33,
-      "gridPos": {
-        "x": 14,
-        "y": 158,
-        "w": 10,
-        "h": 8
-      }
-    },
-    {
-      "type": "barchart",
-      "title": "가격대별 순매출 (전월 비교)",
-      "description": "주문 항목 단가(orders.unit_price) 기준 가격대: 1만원 미만 / 1만~5만원 / 5만~10만원 / 10만원 이상. 금액은 순매출. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-commercecore"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-commercecore"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nitems AS (SELECT p.p, o.id, o.payment_group_id, o.unit_price, o.product_id_snapshot, o.seller_id_snapshot,\n  o.payable_amount - COALESCE(rf.refunded, 0) AS net\n  FROM p JOIN orders o ON o.created_at >= p.f AND o.created_at < p.t\n  LEFT JOIN (SELECT t.order_id, SUM(t.refund_amount) AS refunded FROM refund_target_order t JOIN refund_request q ON q.id = t.refund_request_id WHERE q.status = 'SUCCESS' GROUP BY t.order_id) rf ON rf.order_id = o.id\n  WHERE o.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING') AND ('__all' IN (${seller:sqlstring}) OR o.seller_id_snapshot IN (${seller:sqlstring})) AND ('__all' IN (${category:sqlstring}) OR o.product_id_snapshot IN (SELECT id FROM product WHERE category IN (${category:sqlstring})))),\ng AS (SELECT p, payment_group_id, SUM(net) AS net FROM items GROUP BY 1, 2),\nbands(ord, band) AS (VALUES (1, '1만원 미만'), (2, '1만~5만원'), (3, '5만~10만원'), (4, '10만원 이상')),\nx AS (SELECT p, net, CASE WHEN unit_price < 10000 THEN 1 WHEN unit_price < 50000 THEN 2 WHEN unit_price < 100000 THEN 3 ELSE 4 END AS ord FROM items)\nSELECT b.band AS \"가격대\", COALESCE(SUM(x.net) FILTER (WHERE x.p = 'cur'), 0) AS \"순매출\", COALESCE(SUM(x.net) FILTER (WHERE x.p = 'prev'), 0) AS \"전월 같은 기간\"\nFROM bands b LEFT JOIN x ON x.ord = b.ord GROUP BY b.ord, b.band ORDER BY b.ord"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyKRW",
-          "noValue": "-"
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
         },
-        "overrides": []
-      },
-      "options": {
-        "xField": "가격대",
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
         "orientation": "vertical",
-        "showValue": "never",
-        "groupWidth": 0.7,
-        "barWidth": 0.9,
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
+        "wideLayout": true,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 22
         }
       },
-      "id": 34,
+      "id": 37,
       "gridPos": {
-        "x": 0,
-        "y": 166,
-        "w": 12,
+        "x": 18,
+        "y": 128,
+        "w": 6,
         "h": 8
       }
     },
@@ -4274,8 +2999,8 @@
       },
       "id": 35,
       "gridPos": {
-        "x": 12,
-        "y": 166,
+        "x": 0,
+        "y": 136,
         "w": 12,
         "h": 8
       }
@@ -4351,163 +3076,9 @@
       },
       "id": 36,
       "gridPos": {
-        "x": 0,
-        "y": 174,
-        "w": 12,
-        "h": 8
-      }
-    },
-    {
-      "type": "stat",
-      "title": "쿠폰 사용 주문 비중",
-      "description": "결제 완료 payment_group 중 coupon_id 가 있는 비율(건수). 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다. 판매자·카테고리를 고르면 그 항목이 있는 묶음에서 그 항목의 금액·환불·쿠폰 할인만 센다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-commercecore"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-commercecore"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\ng AS (SELECT p.p, pg.id,\n  pg.coupon_id IS NOT NULL AND (('__all' IN (${seller:sqlstring}) AND '__all' IN (${category:sqlstring})) OR SUM(o.discount_amount) > 0) AS coupon_used,\n  SUM(o.total_amount) AS total, SUM(o.discount_amount) AS discount, SUM(o.payable_amount) AS payable,\n  COALESCE(SUM(rf.refunded), 0) AS refunded, COUNT(rf.order_id) > 0 AS has_refund\n  FROM p JOIN payment_group pg ON pg.created_at >= p.f AND pg.created_at < p.t\n  JOIN orders o ON o.payment_group_id = pg.id AND ('__all' IN (${seller:sqlstring}) OR o.seller_id_snapshot IN (${seller:sqlstring})) AND ('__all' IN (${category:sqlstring}) OR o.product_id_snapshot IN (SELECT id FROM product WHERE category IN (${category:sqlstring})))\n  LEFT JOIN (SELECT t.order_id, SUM(t.refund_amount) AS refunded FROM refund_target_order t JOIN refund_request q ON q.id = t.refund_request_id WHERE q.status = 'SUCCESS' GROUP BY t.order_id) rf ON rf.order_id = o.id\n  WHERE pg.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING')\n  GROUP BY p.p, pg.id),\ns AS (SELECT 100.0 * COUNT(*) FILTER (WHERE p = 'cur' AND coupon_used) / NULLIF(COUNT(*) FILTER (WHERE p = 'cur'), 0) AS cur,\n  100.0 * COUNT(*) FILTER (WHERE p = 'prev' AND coupon_used) / NULLIF(COUNT(*) FILTER (WHERE p = 'prev'), 0) AS prev FROM g)\nSELECT ROUND(cur::numeric, 1) AS \"쿠폰 사용 비중\", ROUND(prev::numeric, 1) AS \"전월 같은 기간\", ROUND((cur - prev)::numeric, 1) AS \"전월 대비 %p\" FROM s"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %p"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "suffix:%p"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 37,
-      "gridPos": {
         "x": 12,
-        "y": 174,
-        "w": 6,
-        "h": 8
-      }
-    },
-    {
-      "type": "stat",
-      "title": "쿠폰 할인액 비중",
-      "description": "결제 완료 payment_group 의 discount_amount 합 ÷ total_amount(할인 전) 합. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다. 판매자·카테고리를 고르면 그 항목이 있는 묶음에서 그 항목의 금액·환불·쿠폰 할인만 센다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-commercecore"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-commercecore"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\ng AS (SELECT p.p, pg.id,\n  pg.coupon_id IS NOT NULL AND (('__all' IN (${seller:sqlstring}) AND '__all' IN (${category:sqlstring})) OR SUM(o.discount_amount) > 0) AS coupon_used,\n  SUM(o.total_amount) AS total, SUM(o.discount_amount) AS discount, SUM(o.payable_amount) AS payable,\n  COALESCE(SUM(rf.refunded), 0) AS refunded, COUNT(rf.order_id) > 0 AS has_refund\n  FROM p JOIN payment_group pg ON pg.created_at >= p.f AND pg.created_at < p.t\n  JOIN orders o ON o.payment_group_id = pg.id AND ('__all' IN (${seller:sqlstring}) OR o.seller_id_snapshot IN (${seller:sqlstring})) AND ('__all' IN (${category:sqlstring}) OR o.product_id_snapshot IN (SELECT id FROM product WHERE category IN (${category:sqlstring})))\n  LEFT JOIN (SELECT t.order_id, SUM(t.refund_amount) AS refunded FROM refund_target_order t JOIN refund_request q ON q.id = t.refund_request_id WHERE q.status = 'SUCCESS' GROUP BY t.order_id) rf ON rf.order_id = o.id\n  WHERE pg.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING')\n  GROUP BY p.p, pg.id),\ns AS (SELECT 100.0 * SUM(discount) FILTER (WHERE p = 'cur') / NULLIF(SUM(total) FILTER (WHERE p = 'cur'), 0) AS cur,\n  100.0 * SUM(discount) FILTER (WHERE p = 'prev') / NULLIF(SUM(total) FILTER (WHERE p = 'prev'), 0) AS prev FROM g)\nSELECT ROUND(cur::numeric, 1) AS \"할인액 비중\", ROUND(prev::numeric, 1) AS \"전월 같은 기간\", ROUND((cur - prev)::numeric, 1) AS \"전월 대비 %p\" FROM s"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %p"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "suffix:%p"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 38,
-      "gridPos": {
-        "x": 18,
-        "y": 174,
-        "w": 6,
+        "y": 136,
+        "w": 12,
         "h": 8
       }
     },
@@ -4519,7 +3090,7 @@
       "id": 39,
       "gridPos": {
         "x": 0,
-        "y": 182,
+        "y": 144,
         "w": 24,
         "h": 1
       }
@@ -4596,64 +3167,8 @@
       "id": 40,
       "gridPos": {
         "x": 0,
-        "y": 183,
-        "w": 8,
-        "h": 8
-      }
-    },
-    {
-      "type": "piechart",
-      "title": "결제 최종 결과 분포 (결제 기준)",
-      "description": "payment.created_at 이 선택 기간인 결제의 현재 상태. 승인(이후 환불 포함) / 거절 후 미승인(CONFIRM DECLINED 이력 있는 CANCELED) / 시도 없이 종료(기한 만료·이탈·보상 취소) / 진행 중 / 결과 불명(UNKNOWN).",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-payment"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-payment"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "SELECT COUNT(*) FILTER (WHERE status IN ('APPROVED','PARTIALLY_REFUNDED','REFUNDED')) AS \"승인\",\n  COUNT(*) FILTER (WHERE status = 'CANCELED' AND declined) AS \"거절 후 미승인\",\n  COUNT(*) FILTER (WHERE status = 'CANCELED' AND NOT declined) AS \"시도 없이 종료\",\n  COUNT(*) FILTER (WHERE status IN ('CREATED','APPROVING')) AS \"진행 중\", COUNT(*) FILTER (WHERE status = 'UNKNOWN') AS \"결과 불명\"\nFROM (SELECT y.status, EXISTS (SELECT 1 FROM pg_call c WHERE c.payment_id = y.id AND c.kind = 'CONFIRM' AND c.outcome = 'DECLINED') AS declined\n  FROM payment y WHERE $__timeFilter(y.created_at) AND ('__all' IN (${seller:sqlstring}) OR EXISTS (SELECT 1 FROM payment_seller_amount s WHERE s.payment_id = y.id AND s.seller_id IN (${seller:sqlstring})))) x"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "pieType": "donut",
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "values": [
-            "value",
-            "percent"
-          ]
-        },
-        "tooltip": {
-          "mode": "single"
-        }
-      },
-      "id": 41,
-      "gridPos": {
-        "x": 8,
-        "y": 183,
-        "w": 8,
+        "y": 145,
+        "w": 6,
         "h": 8
       }
     },
@@ -4704,9 +3219,9 @@
       },
       "id": 42,
       "gridPos": {
-        "x": 16,
-        "y": 183,
-        "w": 8,
+        "x": 6,
+        "y": 145,
+        "w": 10,
         "h": 8
       }
     },
@@ -4781,290 +3296,9 @@
       },
       "id": 43,
       "gridPos": {
-        "x": 0,
-        "y": 191,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "결제 후 취소·환불율 (건수)",
-      "description": "건수 기준. 결제 완료 주문(payment_group: PAID·PARTIALLY_REFUNDED·REFUNDED·CANCEL_PENDING) 중 성공한 환불(refund_request SUCCESS)이 1건 이상인 비율. 주문 생성 시각 기준이라 이후 환불이 생기면 과거 값도 바뀐다. 늦은 승인 자동 보상(시스템 취소)은 고객 취소가 아니라 제외. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다. 판매자·카테고리를 고르면 그 항목이 있는 묶음에서 그 항목의 금액·환불·쿠폰 할인만 센다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-commercecore"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-commercecore"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\ng AS (SELECT p.p, pg.id,\n  pg.coupon_id IS NOT NULL AND (('__all' IN (${seller:sqlstring}) AND '__all' IN (${category:sqlstring})) OR SUM(o.discount_amount) > 0) AS coupon_used,\n  SUM(o.total_amount) AS total, SUM(o.discount_amount) AS discount, SUM(o.payable_amount) AS payable,\n  COALESCE(SUM(rf.refunded), 0) AS refunded, COUNT(rf.order_id) > 0 AS has_refund\n  FROM p JOIN payment_group pg ON pg.created_at >= p.f AND pg.created_at < p.t\n  JOIN orders o ON o.payment_group_id = pg.id AND ('__all' IN (${seller:sqlstring}) OR o.seller_id_snapshot IN (${seller:sqlstring})) AND ('__all' IN (${category:sqlstring}) OR o.product_id_snapshot IN (SELECT id FROM product WHERE category IN (${category:sqlstring})))\n  LEFT JOIN (SELECT t.order_id, SUM(t.refund_amount) AS refunded FROM refund_target_order t JOIN refund_request q ON q.id = t.refund_request_id WHERE q.status = 'SUCCESS' GROUP BY t.order_id) rf ON rf.order_id = o.id\n  WHERE pg.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING')\n  GROUP BY p.p, pg.id),\ns AS (SELECT 100.0 * COUNT(*) FILTER (WHERE p = 'cur' AND has_refund) / NULLIF(COUNT(*) FILTER (WHERE p = 'cur'), 0) AS cur,\n  100.0 * COUNT(*) FILTER (WHERE p = 'prev' AND has_refund) / NULLIF(COUNT(*) FILTER (WHERE p = 'prev'), 0) AS prev FROM g)\nSELECT ROUND(cur::numeric, 1) AS \"취소·환불 건수 비율\", ROUND(prev::numeric, 1) AS \"전월 같은 기간\", ROUND((cur - prev)::numeric, 1) AS \"전월 대비 %p\" FROM s"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %p"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "suffix:%p"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 44,
-      "gridPos": {
-        "x": 6,
-        "y": 191,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "결제 기한 만료율",
-      "description": "선택 기간에 생성돼 결과가 확정된 주문 묶음(payment_group) 중 EXPIRED 비율. 진행 중(PENDING_PAYMENT·PAYMENT_CONFIRMING·COMPENSATION_PENDING)은 분모에서 뺀다. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-commercecore"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-commercecore"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\ng AS (SELECT p.p, pg.status FROM p JOIN payment_group pg ON pg.created_at >= p.f AND pg.created_at < p.t\n  WHERE pg.status NOT IN ('PENDING_PAYMENT','PAYMENT_CONFIRMING','COMPENSATION_PENDING') AND (('__all' IN (${seller:sqlstring}) AND '__all' IN (${category:sqlstring})) OR EXISTS (SELECT 1 FROM orders o WHERE o.payment_group_id = pg.id AND ('__all' IN (${seller:sqlstring}) OR o.seller_id_snapshot IN (${seller:sqlstring})) AND ('__all' IN (${category:sqlstring}) OR o.product_id_snapshot IN (SELECT id FROM product WHERE category IN (${category:sqlstring})))))),\ns AS (SELECT 100.0 * COUNT(*) FILTER (WHERE p = 'cur' AND status = 'EXPIRED') / NULLIF(COUNT(*) FILTER (WHERE p = 'cur'), 0) AS cur,\n  100.0 * COUNT(*) FILTER (WHERE p = 'prev' AND status = 'EXPIRED') / NULLIF(COUNT(*) FILTER (WHERE p = 'prev'), 0) AS prev FROM g)\nSELECT ROUND(cur::numeric, 1) AS \"만료율\", ROUND(prev::numeric, 1) AS \"전월 같은 기간\", ROUND((cur - prev)::numeric, 1) AS \"전월 대비 %p\" FROM s"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "noValue": "-",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %p"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "suffix:%p"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 45,
-      "gridPos": {
-        "x": 12,
-        "y": 191,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "stat",
-      "title": "UNKNOWN 발생 (PG 호출)",
-      "description": "토스 호출 결과를 받지 못한 pg_call(outcome UNKNOWN, 승인·조회·취소 모두) 건수. 이후 조회로 확정돼도 호출 행은 남으므로 발생 횟수다. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-payment"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-payment"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\nc AS (SELECT p.p, c.kind, c.outcome, c.result_code FROM p JOIN pg_call c ON c.requested_at >= p.f AND c.requested_at < p.t\n  JOIN payment y ON y.id = c.payment_id WHERE ('__all' IN (${seller:sqlstring}) OR EXISTS (SELECT 1 FROM payment_seller_amount s WHERE s.payment_id = y.id AND s.seller_id IN (${seller:sqlstring})))),\ns AS (SELECT COUNT(*) FILTER (WHERE p = 'cur') AS cur, COUNT(*) FILTER (WHERE p = 'prev') AS prev FROM c WHERE outcome = 'UNKNOWN')\nSELECT ROUND(cur::numeric, 0) AS \"결과 불명 호출\", ROUND(prev::numeric, 0) AS \"전월 같은 기간\", ROUND(100.0 * (cur - prev) / NULLIF(prev, 0), 1) AS \"전월 대비 %\" FROM s"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "-",
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "전월 대비 %"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "textMode": "value_and_name",
-        "colorMode": "none",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "orientation": "vertical",
-        "wideLayout": true,
-        "text": {
-          "titleSize": 12,
-          "valueSize": 22
-        }
-      },
-      "id": 46,
-      "gridPos": {
-        "x": 18,
-        "y": 191,
-        "w": 6,
-        "h": 5
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "일별 UNKNOWN 발생 (호출 종류별)",
-      "description": "서울 기준 일별 pg_call outcome=UNKNOWN 건수. CONFIRM = 승인, QUERY = 결과 조회, CANCEL = 취소·환불.",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "pg-payment"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "pg-payment"
-          },
-          "editorMode": "code",
-          "rawQuery": true,
-          "format": "time_series",
-          "rawSql": "WITH d AS (SELECT generate_series(date_trunc('day', $__timeFrom()::timestamptz AT TIME ZONE 'Asia/Seoul'),\n  date_trunc('day', $__timeTo()::timestamptz AT TIME ZONE 'Asia/Seoul'), interval '1 day') AS day),\nc AS (SELECT date_trunc('day', c.requested_at AT TIME ZONE 'Asia/Seoul') AS day, c.kind FROM pg_call c JOIN payment y ON y.id = c.payment_id\n  WHERE c.outcome = 'UNKNOWN' AND $__timeFilter(c.requested_at) AND ('__all' IN (${seller:sqlstring}) OR EXISTS (SELECT 1 FROM payment_seller_amount s WHERE s.payment_id = y.id AND s.seller_id IN (${seller:sqlstring}))))\nSELECT d.day AT TIME ZONE 'Asia/Seoul' AS time, COUNT(*) FILTER (WHERE c.kind = 'CONFIRM') AS \"승인(CONFIRM)\",\n  COUNT(*) FILTER (WHERE c.kind = 'QUERY') AS \"조회(QUERY)\", COUNT(*) FILTER (WHERE c.kind = 'CANCEL') AS \"취소(CANCEL)\"\nFROM d LEFT JOIN c ON c.day = d.day GROUP BY d.day ORDER BY 1"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "auto"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "id": 47,
-      "gridPos": {
-        "x": 0,
-        "y": 196,
-        "w": 16,
+        "x": 16,
+        "y": 145,
+        "w": 4,
         "h": 8
       }
     },
@@ -5122,9 +3356,9 @@
       },
       "id": 48,
       "gridPos": {
-        "x": 16,
-        "y": 196,
-        "w": 8,
+        "x": 20,
+        "y": 145,
+        "w": 4,
         "h": 8
       }
     },
@@ -5136,7 +3370,7 @@
       "id": 126,
       "gridPos": {
         "x": 0,
-        "y": 204,
+        "y": 153,
         "w": 24,
         "h": 1
       }
@@ -5175,8 +3409,8 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 205,
-        "w": 8,
+        "y": 154,
+        "w": 24,
         "h": 4
       },
       "targets": [

@@ -151,7 +151,7 @@ Prometheus·Grafana는 로컬에서 한 세트를 공유하며 service/pod/node 
 
 | 테이블 | 1행 | 쓰는 패널 |
 |---|---|---|
-| `bi.viewer` | 방송 × 사람(로그인은 회원 ID, 아니면 viewer_id): 시청 분·채팅·좋아요·알림·구매 여부 | 시청자 수·전환·관계 분석·L1·L3 |
+| `bi.viewer` | 방송 × 사람(로그인은 회원 ID, 아니면 viewer_id): 시청 분·채팅·좋아요·알림·구매 여부 | 시청자 수·전환·관계 분석·L1 |
 | `bi.minute` | 방송 × 경과 분 | 최대 동시 시청자, 잔존 곡선 |
 | `bi.hourly` | 방송 × 시 × 종류 × 상품·프로모션 × 로그인 여부 | 누적 시청수·채팅·공유·클릭률·프로모션 |
 | `bi.broadcast` | 방송 1개 | 방송별 통계·요약, 요일×시각, 규모×전환 |
@@ -201,42 +201,33 @@ Live 패널은 `broadcast.seller_id`를 읽으므로 **Live V12 적용 전에는
 | 구역 | 패널 | 정의 | 데이터 |
 |---|---|---|---|
 | 핵심 | 방송 기여 매출 | Σ `broadcast_attributed_order.amount`(paid_at) | Live |
-| 방송 통계 | 누적 시청수 / 누적 시청자 수 | `BROADCAST_ENTER` 건수 / 고유 `COALESCE(member_id, viewer_id)` | Live 롤업 |
+| 방송 통계 | 방송 수 / 누적 시청자 수 | 기간 안에 시작한 방송 / 고유 `COALESCE(member_id, viewer_id)` | Live 롤업 |
 | 방송 통계 | 평균 지속 시청 시간 | 시청 분 행 × 60초 ÷ max(진입 수, 고유 viewer_id) | Live 롤업 |
-| 방송 통계 | 최대 동시 시청자 | 방송 × 경과 분 시청 행 수의 최댓값 | Live 롤업 |
-| 방송 통계 | 채팅·좋아요·공유·알림 설정 | `broadcast_chat` 건수 / `liked=true` / `SHARE` 건수 / 마지막 알림 상태가 신청인 회원 | Live |
-| 방송 통계 | 상품 총 거래액·건수·수량(방송 시간 내) | `broadcast_window_order`(겹치는 방송의 같은 주문은 1번) | Live |
+| 방송 통계 | 상품 총 거래액(방송 시간 내) | `broadcast_window_order`(겹치는 방송의 같은 주문은 1번) | Live |
 | 방송 통계 | 방송별 통계 표, 일별 추이 2개 | 방송별 위 지표 + 방송 거래(24시간 귀속), 일별 시청수·채팅·공유, 거래액 비교 | Live |
 | 관계 | 시청 시간 구간 / 채팅·좋아요 / 알림 × 전환 | 시청자(방송×사람) 중 귀속 주문이 있는 비율, 시청자당 거래액 | Live 롤업 |
 | 관계 | 쿠폰 사용 × 객단가 | 결제 완료 `payment_group`의 쿠폰 사용 여부별 금액·객단가·할인율 | CommerceCore |
-| 관계 | 방송 규모 × 전환 | 최대 동시 시청자 구간별 방송·전환·시청자당 거래액 | Live 롤업 |
-| 관계 | 요일 × 시작 시각(전환율·방송당 거래액) | 방송 시작 KST 요일·시각 피벗 | Live 롤업 |
-| 관계 | 판매자 × 카테고리 순매출 | 상위 30 판매자 피벗 | CommerceCore |
-| 핵심·L3 | 시청→구매 전환율(로그인) | 같은 방송에 귀속 결제가 있는 회원 ÷ 시청 기록이 있는 로그인 회원(방송×회원) | Live |
+| 관계 | 요일 × 시작 시각(전환율) | 방송 시작 KST 요일·시각 피벗 | Live 롤업 |
+| 핵심 | 시청→구매 전환율(로그인) | 같은 방송에 귀속 결제가 있는 회원 ÷ 시청 기록이 있는 로그인 회원(방송×회원) | Live |
 | 핵심·결제 | 결제 승인 성공률(결제 기준) | 결제 1건 = 최종 결과 1개. APPROVED·PARTIALLY_REFUNDED·REFUNDED ÷ (그 셋 + CANCELED). 진행 중·UNKNOWN 제외 | Payment `payment` |
 | 핵심·결제 | 결제 후 취소·환불율(건수) | 성공 환불이 있는 결제 완료 `payment_group` ÷ 결제 완료 `payment_group` | CommerceCore |
-| L1 | 평균 시청 시간 | 시청자(방송×사람)당 기록 분 행 수 평균(1행 = 1분) | Live 롤업 `bi.viewer` |
 | L1 | 입장 후 1분 잔존율 | 기록 2분 이상 시청자 ÷ 전체 시청자 | Live |
-| L1 | 시청자 수 / 잔존 곡선 | 방송×사람 수 / 경과 분(minute_offset)별 시청 행 ÷ 시청자, 최대 300분 | Live 롤업 |
+| L1 | 잔존 곡선 | 경과 분(minute_offset)별 시청 행 ÷ 시청자, 최대 300분 | Live 롤업 |
 | L2 | 상세·바로 구매 클릭률 | `PRODUCT_DETAIL_CLICK`·`PRODUCT_BUY_CLICK` 건수 ÷ `PRODUCT_IMPRESSION` 건수 | Live `broadcast_interaction` |
 | L2 | 상품별 표 | 상품별 노출·클릭·클릭률(노출 상위 100), 상품명은 CommerceCore `product.name`을 Grafana 변환으로 결합 | Live + CommerceCore |
-| L3 | 귀속 주문 수·기여 객단가 | 귀속 행 수, 기여 매출 ÷ 귀속 행 수 | Live |
-| L3 | 전환율(전체 시청자) | 귀속 주문이 있는 시청자 ÷ 방송×사람(비로그인 포함) | Live 롤업 |
-| L3 | 방송별 요약 | 기간 안에 시작한 방송별 시청자·로그인 시청자·평균 시청·1분 잔존·구매자·전환율·귀속 주문·기여 매출(방송 전체 기간) | Live |
-| L4 | 클릭률·X 닫기 비율 | `PROMOTION_CLICK`·`PROMOTION_CLOSE` 건수 ÷ `PROMOTION_IMPRESSION` 건수 | Live |
+| L4 | 클릭률 | `PROMOTION_CLICK` 건수 ÷ `PROMOTION_IMPRESSION` 건수 | Live |
 | L4 | 쿠폰 사용률 | `broadcast_promotion_coupon_use` 건수 ÷ `PROMOTION_CLAIM` 고유 회원×프로모션 | Live |
 | L4 | 단계별 전환·프로모션별 표 | 노출 → 클릭 → 발급 → 사용, X 닫기와 단계 비율 | Live |
+| 홈 광고 배너 | 브랜드 광고 위치별·일별·브랜드×위치 | 상단(추천 상품 아래)·하단(Today's Brand 아래) 클릭률 = 클릭 ÷ 노출, 클릭 후 구매 전환율 = 로그인 클릭 중 24시간 안 `orders`(결제 완료)가 있는 비율. 두 배너는 매주 자리를 맞바꾼다 | CommerceCore `ad_banner*`(데모 전용) |
+| 홈 광고 배너 | 기획전 배너 페이지별·일별·배너별 | Today's Brand 카드(한 페이지 2장, 1~3페이지)의 클릭률·클릭 후 구매 전환율 | CommerceCore `ad_banner*`(데모 전용) |
 | 매출 | 순매출·주문 수·객단가 | 순매출, 결제 완료 `payment_group` 수, 순매출 ÷ 주문 수 | CommerceCore |
-| 매출 | 일별 순매출 / 월별 12개월 | 전주 같은 요일 / 전월 대비(`LAG`) | CommerceCore |
-| 매출 | 가격대별 | `orders.unit_price`: 1만원 미만, 1만~5만원, 5만~10만원, 10만원 이상 | CommerceCore |
+| 매출 | 일별 순매출 | 전주 같은 요일 비교 | CommerceCore |
 | 매출 | 카테고리별·판매자별 | `product.category`(없으면 미분류), `orders.seller_id_snapshot` 상위 20 | CommerceCore |
-| 매출 | 쿠폰 사용 비중 | `coupon_id`가 있는 결제 완료 `payment_group` 비율, 할인액 ÷ 할인 전 금액 | CommerceCore |
+| 매출 | 쿠폰 사용 주문 비중 | `coupon_id`가 있는 결제 완료 `payment_group` 비율 | CommerceCore |
 | 결제 | 승인 성공률(시도 기준) | `pg_call` CONFIRM 중 SUCCESS ÷ 전체(재시도 포함). 결제 기준보다 낮은 것이 정상 | Payment |
-| 결제 | 최종 결과 분포 | 승인 / 거절 후 미승인 / 시도 없이 종료 / 진행 중 / 결과 불명 | Payment |
 | 결제 | 실패 사유 | CONFIRM 중 SUCCESS 아닌 호출의 outcome·`result_code`별 건수 | Payment |
 | 결제 | 취소·환불율(금액) | 성공 환불액(`refund_request`) ÷ 결제 완료 `payable_amount` | CommerceCore |
-| 결제 | 결제 기한 만료율 | 확정된 `payment_group` 중 EXPIRED(진행 중 제외) | CommerceCore |
-| 결제 | UNKNOWN 발생 | `pg_call.outcome=UNKNOWN` 건수(일별·종류별), 현재 UNKNOWN 결제·환불 수 | Payment |
+| 결제 | 지금 결과 불명 | 현재 UNKNOWN 결제·환불 수 | Payment |
 
 ### 알려진 한계
 
