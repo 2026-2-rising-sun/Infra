@@ -46,8 +46,9 @@ def plan_upcoming(now_ms, sellers):
         category = products[0]['category']
         weekday = WEEKDAY_KO[G.kst_date(scheduled).weekday()]
         plan.append({'k': k, 'key': f'syn-up-{k}', 'seller': seller, 'scheduled': scheduled, 'products': products,
-                     'category': category, 'title': f'[합성] 예정 · {weekday}요일 {G.CATEGORY_KO.get(category, "기타")} 라이브',
-                     'host': '테스트 판매자' if seller == G.LOCAL_SELLER_ID else f'[합성] 판매자 {int(seller[-12:], 16):02d}',
+                     'category': category, 'title': f'{weekday}요일 {G.CATEGORY_KO.get(category, "기타")} 라이브'
+                              + (f' · {G.noun_of(products[0]["name"])}' if products[0].get('name') else ''),
+                     'host': G.store_name(0 if seller == G.LOCAL_SELLER_ID else int(seller[-12:], 16) - 1),
                      'thumbnail': G.syn_uuid(11, k)})
     return plan
 
@@ -60,16 +61,20 @@ def upcoming_sql(plan, now_ms):
     now = quote(G.ts(now_ms))
     out = ['\\set ON_ERROR_STOP on', 'BEGIN;']
     for b in plan:
-        image = G.png(240, 135, G.CATEGORY_COLOR.get(b['category'], G.CATEGORY_COLOR['ETC'])).hex()
+        hero = b['products'][0]
+        image = G.photo(G.noun_of(hero.get('name', '')), int(hero['id']), wide=True)
+        content_type = 'image/jpeg' if image else 'image/png'
+        image = (image or G.png(240, 135, G.CATEGORY_COLOR.get(b['category'], G.CATEGORY_COLOR['ETC']))).hex()
         out.append(f"INSERT INTO broadcast_thumbnail (id, seller_id, content_type, content) VALUES ({quote(b['thumbnail'])}, "
-                   f"{quote(b['seller'])}, 'image/png', decode('{image}', 'hex')) "
-                   "ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content WHERE broadcast_thumbnail.seller_id = EXCLUDED.seller_id;")
+                   f"{quote(b['seller'])}, '{content_type}', decode('{image}', 'hex')) "
+                   "ON CONFLICT (id) DO UPDATE SET content_type = EXCLUDED.content_type, content = EXCLUDED.content "
+                   "WHERE broadcast_thumbnail.seller_id = EXCLUDED.seller_id;")
         out.append(
             "INSERT INTO broadcast (created_at, updated_at, request_key, fingerprint, title, scheduled_at, channel_arn, playback_url, "
             "status, version, host_name, description, thumbnail_id, seller_id) VALUES ("
             f"{now}, {now}, {quote(b['key'])}, {quote(G.sha(b['key']))}, {quote(b['title'])}, {quote(G.ts(b['scheduled']))}, "
             f"'arn:aws:ivs:ap-northeast-2:000000000000:channel/syn-up-{b['k']}', 'https://syn.invalid/live/up-{b['k']}.m3u8', "
-            f"'PREPARING', 0, {quote(b['host'])}, '합성(synthetic) 예정 방송이다.', {quote(b['thumbnail'])}, {quote(b['seller'])}) "
+            f"'PREPARING', 0, {quote(b['host'])}, '곧 시작하는 라이브 방송입니다.', {quote(b['thumbnail'])}, {quote(b['seller'])}) "
             "ON CONFLICT (request_key) DO UPDATE SET updated_at = EXCLUDED.updated_at, title = EXCLUDED.title, "
             "scheduled_at = EXCLUDED.scheduled_at, host_name = EXCLUDED.host_name, thumbnail_id = EXCLUDED.thumbnail_id, "
             "version = broadcast.version + 1 WHERE broadcast.status = 'PREPARING' AND broadcast.seller_id = EXCLUDED.seller_id;")
@@ -128,7 +133,8 @@ def main(argv=None):
     sellers = {}
     for p in catalog['products']:
         if p['salesStatus'] == 'ON_SALE' and p['saleEnabled'] and p['available'] > 0 and p['sellerId']:
-            sellers.setdefault(p['sellerId'], []).append({'id': p['productId'], 'skuId': p['skuId'], 'category': p['category'] or 'ETC'})
+            sellers.setdefault(p['sellerId'], []).append({'id': p['productId'], 'skuId': p['skuId'], 'name': p['name'],
+                                                    'category': p['category'] or 'ETC'})
     now_ms = int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)
     plan = plan_upcoming(now_ms, sellers)
     check.execute('live', upcoming_sql(plan, now_ms))
