@@ -90,6 +90,29 @@ STORES = ['어반클로젯', '모던무드', '데일리룩', '글로우랩', '�
           '라이프셀렉트', '마켓온']
 
 
+# 홈 브랜드 광고 띠 배너 2개(Frontend brandBanners.ts 의 수분결·코지홈). 홈에는 상단(추천 상품 아래)·하단(Today's Brand 아래)
+# 두 자리가 있고, 위치 효과를 브랜드 효과와 나눠 보려고 매주 두 배너의 자리를 맞바꿔 건 것으로 만든다.
+BRAND_ADS = [('sugyeol', '수분결 · 단계별 피부 보습', 1.1, 1.15), ('cozyhome', '코지홈 · 포근한 겨울 침실', 0.9, 0.85)]  # (키, 제목, 클릭률 배수, 전환 배수)
+AD_POSITIONS = {'TOP': (0.78, 0.015), 'BOTTOM': (0.46, 0.008)}   # 자리: (홈 방문 대비 노출 비율, 기준 클릭률)
+# Today's Brand 기획전 배너(Frontend mockPromotions.ts). 한 페이지 2장, 최대 3페이지이고 새로 시작한 기획전이 앞 페이지에 온다.
+# 기획전마다 3주씩 걸리고 며칠 간격으로 바뀐다. 소재는 처음에 잘 눌리다가 날이 갈수록 덜 눌린다(피로도).
+EXHIBITION_ADS = [
+    ('winter-moisture', '겨울 보습 기획전'), ('winter-outer', '겨울 아우터 기획전'), ('strawberry', '딸기 간식 선물전'),
+    ('camping', '캠핑 준비 기획전'), ('wireless-audio', '무선 음향 기획전'), ('winter-appliance', '겨울 가전 특가전'),
+    ('lip-color', '벨벳 립 컬러전'), ('cleansing-week', '약산성 클렌징 위크'), ('body-care', '포근한 바디케어'),
+    ('meat-seafood', '한돈 수산 대전'), ('easy-meal', '든든한 겨울 간편식'), ('home-cafe', '홈카페 위크'),
+    ('kitchen-setup', '주방 살림 장만'), ('cozy-home', '포근한 겨울 집꾸미기'), ('clean-house', '연말 대청소 살림템'),
+    ('kids-play', '아이와 함께 놀이전'), ('pet-winter', '반려동물 겨울나기'), ('mobile-charge', '충전, 모바일 액세서리'),
+    ('desk-setup', '데스크 셋업 기획전'), ('men-daily', '남성 데일리룩'), ('bag-shoes', '출근길 가방, 신발'),
+]
+EXHIBITION_PAGES = {'P1': 0.62, 'P2': 0.30, 'P3': 0.15}   # 페이지: 홈 방문 대비 카드 노출 비율
+EXHIBITION_CTR = 0.025
+EXHIBITION_CONVERSION = 0.08
+HOME_VISITS = 40_000          # 회원 20만 기준 하루 홈 방문(성장·토요일 배수 전)
+AD_CONVERSION = 0.05          # 로그인 클릭자 중 24시간 안 주문 비율의 기준값
+AD_MEMBER_SHARE = 0.55        # 클릭 중 로그인 회원 비율
+
+
 def store_name(seller_no):
     return '테스트 판매자' if seller_no == 0 else STORES[(seller_no - 1) % len(STORES)]
 
@@ -345,6 +368,10 @@ TABLES = {
                                 'created_at', 'quantity', 'previous_status'],
         'core_refund_intent': ['refund_request_id', 'payment_group_id', 'user_request_id', 'purpose', 'request_payload', 'status',
                                'outcome', 'execution_id', 'result_version', 'result_payload', 'completed_at', 'failure_code'],
+        # 홈 광고 배너(데모 전용, banners.sql 이 만든다)
+        'ad_banner': ['key', 'kind', 'title'],
+        'ad_banner_daily': ['banner_key', 'day', 'position', 'impressions'],
+        'ad_banner_click': ['id', 'banner_key', 'position', 'member_id', 'clicked_at'],
     },
     'payment': {
         'payment': ['id', 'order_ref', 'buyer_id', 'amount', 'refunded_amount', 'status', 'expires_at', 'pg_provider', 'pg_order_id',
@@ -1457,6 +1484,58 @@ class Generator:
         theme = '프리미엄 집중 · ' if b['campaign'] else ''
         return f'{theme}{name} 라이브 · {hero}'
 
+    def build_banners(self):
+        """홈 브랜드 광고·기획전 배너의 일별·자리별 노출과 클릭. 별도 난수를 써서 다른 데이터의 결과를 바꾸지 않는다.
+        구매는 만들지 않는다. 그날 결제한 회원 일부를 주문 몇 분~몇 시간 전 클릭자로 두고, 대시보드가 실제 주문과 이어 전환을 계산한다."""
+        rng = random.Random(f'banner-{self.seed}')
+        days = (self.end_day - self.start_day).days + 1
+        pool = {}   # 날짜 번호 → 그날 결제한 (주문 시각, 회원)
+        for g in self.groups:
+            if g['approved'] is not None and g['member'] != LOCAL_USER_ID:
+                pool.setdefault((kst_date(g['created']) - self.start_day).days, []).append((g['created'], g['member']))
+        scale = self.n_members / DEFAULT_MEMBERS
+        daily, clicks = [], []
+        step = max(1, (days - 21) / max(1, len(EXHIBITION_ADS) - 1))
+        exhibitions = [(f'exhibition-{key}', min(days - 1, round(i * step)), rng.uniform(0.6, 1.6), rng.uniform(0.6, 1.6))
+                       for i, (key, _) in enumerate(EXHIBITION_ADS)]   # (키, 시작일 번호, 클릭률 배수, 전환 배수), 21일간
+
+        def add(key, position, impressions, ctr, conversion, start, buyers):
+            n = round(impressions * ctr * rng.uniform(0.85, 1.15))
+            members = sum(rng.random() < AD_MEMBER_SHARE for _ in range(n))
+            bought = min(len(buyers), sum(rng.random() < conversion for _ in range(members)))
+            daily.append((key, str(self.start_day + dt.timedelta(days=(start - kst_ms(self.start_day)) // DAY)), position, impressions))
+            for k in range(n):
+                if k < bought:
+                    created, member = buyers.pop()
+                    at = max(start, created - rng.randrange(5 * MIN, 6 * 60 * MIN))
+                else:
+                    member = member_id(rng.randrange(1, self.n_members)) if k < members else None
+                    at = start + rng.randrange(7 * 60 * MIN, 24 * 60 * MIN)
+                clicks.append((key, position, member, at))
+        for d in range(days):
+            day = self.start_day + dt.timedelta(days=d)
+            start = kst_ms(day)
+            visits = HOME_VISITS * scale * self.growth(start) * (1.3 if day.weekday() == 5 else 1.0)
+            buyers = pool.get(d, [])
+            rng.shuffle(buyers)
+            top = (d // 7) % 2   # 주마다 상단 배너를 바꾼다
+            for i, (key, _, ctr_x, conv_x) in enumerate(BRAND_ADS):
+                position = 'TOP' if i == top else 'BOTTOM'
+                share, ctr = AD_POSITIONS[position]
+                add(key, position, round(visits * share * rng.uniform(0.9, 1.1)), ctr * ctr_x, AD_CONVERSION * conv_x, start, buyers)
+            live = sorted((e for e in exhibitions if e[1] <= d < e[1] + 21), key=lambda e: -e[1])[:6]   # 새 기획전이 앞 페이지
+            for index, (key, first, ctr_x, conv_x) in enumerate(live):
+                position = f'P{index // 2 + 1}'
+                fatigue = max(0.55, 1 - 0.025 * (d - first))
+                add(key, position, round(visits * EXHIBITION_PAGES[position] * rng.uniform(0.9, 1.1)),
+                    EXHIBITION_CTR * ctr_x * fatigue, EXHIBITION_CONVERSION * conv_x, start, buyers)
+        clicks.sort(key=lambda c: (c[3], c[0]))
+        out = self.out
+        out.rows('commercecore', 'ad_banner', [(key, 'BRAND', title) for key, title, _, _ in BRAND_ADS]
+                 + [(f'exhibition-{key}', 'EXHIBITION', title) for key, title in EXHIBITION_ADS])
+        out.rows('commercecore', 'ad_banner_daily', daily)
+        out.rows('commercecore', 'ad_banner_click', [(i + 1, key, position, member, ts(at)) for i, (key, position, member, at) in enumerate(clicks)])
+
     def run(self):
         self.build_catalog()
         self.build_members()
@@ -1465,6 +1544,7 @@ class Generator:
         self.build_general_orders()
         self.add_stuck()
         self.process_all()
+        self.build_banners()
         self.add_unknown_refund()
         self.build_attribution()
         self.assemble()

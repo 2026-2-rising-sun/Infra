@@ -115,6 +115,9 @@ apply_migrations() {
       >"$OUT/flyway-$db.log" 2>&1 || { cat "$OUT/flyway-$db.log" >&2; die "$db 마이그레이션 실패"; }
     grep "^  " "$OUT/flyway-$db.log"
   done
+  # 홈 광고 배너 테이블은 서비스 마이그레이션에 없는 데모 전용이다.
+  psql_demo -d commercecore -f - < "$HERE/banners.sql" >/dev/null
+  echo "  commercecore: 홈 광고 배너 테이블(데모 전용)"
 }
 
 load_tables() { # db tables(쉼표 구분)

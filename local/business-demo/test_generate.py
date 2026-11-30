@@ -1,5 +1,6 @@
 """generate.py 의 결정성·DB 제약·업무 규칙(귀속·방송 시간 내 거래·쿠폰·상태 전이)을 DB 없이 확인한다. python3 -m unittest 로 실행한다."""
 import datetime as dt
+from datetime import timedelta
 import io
 import json
 import re
@@ -271,6 +272,58 @@ class ConstraintTest(unittest.TestCase):
             self.assertTrue(len(b['title']) <= 100)
         for p in rows(self.gen, 'live', 'broadcast_promotion'):
             self.assertTrue(p['request_key'].startswith('syn-'))
+
+
+class BannerTest(unittest.TestCase):
+    def setUp(self):
+        self.gen = small()
+        self.banners = {b['key']: b for b in rows(self.gen, 'commercecore', 'ad_banner')}
+        self.daily = rows(self.gen, 'commercecore', 'ad_banner_daily')
+        self.clicks = rows(self.gen, 'commercecore', 'ad_banner_click')
+
+    def test_clicks_match_the_banner_position_of_that_day_and_stay_below_impressions(self):
+        shown = {(d['banner_key'], d['day']): d for d in self.daily}
+        per_day = {}
+        for c in self.clicks:
+            key = (c['banner_key'], str(dt.datetime.fromisoformat(c['clicked_at']).astimezone(G.KST).date()))
+            self.assertEqual(shown[key]['position'], c['position'])
+            per_day[key] = per_day.get(key, 0) + 1
+        self.assertTrue(all(n <= shown[key]['impressions'] for key, n in per_day.items()))
+        self.assertLessEqual({d['banner_key'] for d in self.daily}, set(self.banners))
+
+    def test_two_brand_ads_swap_positions_weekly_and_top_gets_more_clicks(self):
+        brands = {key for key, b in self.banners.items() if b['kind'] == 'BRAND'}
+        by_day = {}
+        for d in self.daily:
+            if d['banner_key'] in brands:
+                by_day.setdefault(d['day'], set()).add(d['position'])
+        self.assertTrue(all(positions == {'TOP', 'BOTTOM'} for positions in by_day.values()))
+        tops = {d['banner_key'] for d in self.daily if d['position'] == 'TOP'}
+        self.assertEqual(tops, brands)   # 두 배너 모두 상단에 선 주가 있다
+        rate = {}
+        for pos in ('TOP', 'BOTTOM'):
+            imp = sum(d['impressions'] for d in self.daily if d['position'] == pos)
+            rate[pos] = sum(1 for c in self.clicks if c['position'] == pos) / imp
+        self.assertGreater(rate['TOP'], rate['BOTTOM'] * 1.4)
+
+    def test_exhibition_cards_fill_pages_of_two_newest_first(self):
+        pages = {}
+        for d in self.daily:
+            if self.banners[d['banner_key']]['kind'] == 'EXHIBITION':
+                pages.setdefault(d['day'], []).append(d['position'])
+        for positions in pages.values():
+            self.assertLessEqual(len(positions), 6)
+            self.assertTrue(all(positions.count(p) <= 2 for p in set(positions)))
+            self.assertIn('P1', positions)
+
+    def test_some_member_clicks_lead_to_an_order_within_a_day(self):
+        orders = {}
+        for o in rows(self.gen, 'commercecore', 'orders'):
+            orders.setdefault(o['member_id'], []).append(dt.datetime.fromisoformat(o['created_at']))
+        converted = sum(1 for c in self.clicks if c['member_id'] and any(
+            timedelta(0) <= at - dt.datetime.fromisoformat(c['clicked_at']) <= timedelta(days=1) for at in orders.get(c['member_id'], [])))
+        members = sum(1 for c in self.clicks if c['member_id'])
+        self.assertTrue(0.02 < converted / members < 0.2, f'{converted}/{members}')
 
 
 class BusinessRuleTest(unittest.TestCase):
