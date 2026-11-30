@@ -9,7 +9,7 @@
   결제 묶음 번호               SYN-PG-<uuid>   (Payment order_ref 규칙 ^[A-Za-z0-9_-]{6,50}$ 만족)
   주문 번호                    SYN-OD-yyyyMMdd-NNNNNN
   방송·프로모션 request_key     syn-b-N, syn-p-N
-  방송 제목·상품명·쿠폰명        [합성] 접두
+  화면에 보이는 이름(방송 제목·상품명·쿠폰명·닉네임)에는 표식을 달지 않는다.
 
 흐름: 알림 신청 → 입장 → 분 단위 시청 → 상품 노출 → 상세/바로 구매 클릭 → 채팅·좋아요·공유 → 주문서 → 결제 → (환불),
 프로모션 노출 → X 닫기 / 클릭 → 발급 → 쿠폰 사용. 결제 결과는 Core·Payment 코드의 상태 전이를 따른다.
@@ -65,7 +65,33 @@ NOUNS = {
     'KIDS': ['유아 내복', '원목 블록', '아기 물티슈', '키즈 우비', '그림책 세트', '이유식 용기', '보행기'],
     'ETC': ['반려견 간식', '캠핑 의자', '요가 매트', '여행용 파우치', '문구 세트', '차량용 방향제', '화분'],
 }
+# 상품 종류별 그럴듯한 가격 범위(원). 실제 가격은 가격대(BANDS)와 겹치는 구간에서 고른다.
+NOUN_PRICE = {
+    '캐시미어 니트': (59000, 189000), '울 코트': (129000, 399000), '데님 팬츠': (39000, 99000), '레더 스니커즈': (69000, 189000),
+    '실크 스카프': (29000, 89000), '패딩 점퍼': (99000, 349000), '린넨 셔츠': (29000, 79000),
+    '수분 앰플': (19000, 49000), '비타민 세럼': (15000, 45000), '선크림': (9900, 29000), '쿠션 팩트': (19000, 45000),
+    '립 틴트': (8900, 19000), '클렌징 오일': (12000, 32000), '시카 크림': (15000, 38000),
+    '한우 선물세트': (89000, 299000), '제철 사과': (19000, 49000), '유기농 그래놀라': (6900, 16900), '콜드브루 원액': (9900, 24900),
+    '견과 믹스': (12900, 29900), '김치 세트': (19900, 49900), '수제 잼': (5900, 12900),
+    '극세사 이불': (39000, 129000), '무선 청소기 필터': (9900, 29000), '향초': (12000, 39000), '스텐 냄비': (29000, 99000),
+    '수납 박스': (5900, 19900), '디퓨저': (15000, 45000), '호텔 수건': (19900, 49900),
+    '무선 이어폰': (49000, 299000), '태블릿': (299000, 899000), '스마트워치': (99000, 499000), '기계식 키보드': (59000, 199000),
+    '포터블 SSD': (79000, 259000), '블루투스 스피커': (39000, 299000), '로봇 청소기': (199000, 899000),
+    '유아 내복': (9900, 29000), '원목 블록': (19000, 59000), '아기 물티슈': (9900, 24900), '키즈 우비': (19000, 49000),
+    '그림책 세트': (29000, 89000), '이유식 용기': (9900, 29900), '보행기': (39000, 129000),
+    '반려견 간식': (5900, 19900), '캠핑 의자': (29000, 129000), '요가 매트': (19000, 69000), '여행용 파우치': (9900, 29900),
+    '문구 세트': (5900, 19900), '차량용 방향제': (6900, 19900), '화분': (9900, 49000),
+}
 ADJ = ['데일리', '프리미엄', '시그니처', '베이직', '라이트', '오리지널', '에센셜', '스페셜']
+# 판매자 1..29 의 상점 이름(0번은 seller@local.test 의 '테스트 판매자')
+STORES = ['어반클로젯', '모던무드', '데일리룩', '글로우랩', '스킨노트', '퓨어포뮬러', '한상차림', '팜투테이블', '오늘의간식',
+          '리빙하우스', '살림공방', '홈앤코지', '테크스퀘어', '디지털플러스', '가젯샵', '꼬마숲', '베이비노리', '리틀스텝',
+          '펫앤라이프', '캠핑나루', '요가하우스', '트래블킷', '문구상회', '그린가든', '포레스트몰', '블루마켓', '하루상점',
+          '라이프셀렉트', '마켓온']
+
+
+def store_name(seller_no):
+    return '테스트 판매자' if seller_no == 0 else STORES[(seller_no - 1) % len(STORES)]
 
 # 가격대: (하한, 상한, 상품 비중, 반올림 단위)
 BANDS = [(3900, 9900, 0.30, 100), (12000, 49000, 0.40, 1000), (52000, 98000, 0.20, 1000), (109000, 399000, 0.10, 1000)]
@@ -177,8 +203,57 @@ def band_of(price):
     return 0 if price < 10000 else 1 if price < 50000 else 2 if price < 100000 else 3
 
 
+def noun_and_price(category, band, i, at):
+    """가격대(band)에 맞는 상품 종류와 그 종류다운 가격. at(0~1)은 가격 구간 안의 위치다. 가격대 분포는 BANDS·
+    BAND_CATEGORY_WEIGHTS 를 따르고, 그 가격대에 맞는 종류가 카테고리에 없으면(예: 1만원 미만 디지털) 가장 가까운 종류의 가격을 쓴다."""
+    lo, hi = BANDS[band][0], BANDS[band][1]
+    fits = [n for n in NOUNS[category] if NOUN_PRICE[n][0] <= hi and NOUN_PRICE[n][1] >= lo]
+    if fits:
+        noun = fits[i % len(fits)]
+        nlo, nhi = max(lo, NOUN_PRICE[noun][0]), min(hi, NOUN_PRICE[noun][1])
+    else:
+        noun = min(NOUNS[category], key=lambda n: min(abs(NOUN_PRICE[n][0] - hi), abs(NOUN_PRICE[n][1] - lo)))
+        nlo, nhi = NOUN_PRICE[noun]
+    step = 100 if nhi < 10000 else 1000
+    first, last = -(-nlo // step), nhi // step
+    price = (first + round(at * max(0, last - first))) * step
+    if step == 1000 and price - 100 >= nlo:
+        price -= 100   # 29,000 → 28,900 처럼 쇼핑몰 가격 끝자리
+    return noun, price
+
+
+PHOTO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'photos')
+
+
+def _photo_index():
+    path = os.path.join(PHOTO_DIR, 'index.json')
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)
+
+
+PHOTOS = _photo_index()   # 상품 종류(NOUNS 의 값) → 사진 파일 이름 목록. 출처·라이선스는 photos/CREDITS.md
+
+
+def noun_of(name):
+    """상품명('데일리 캐시미어 니트')에서 상품 종류('캐시미어 니트')를 꺼낸다."""
+    head, _, rest = name.partition(' ')
+    return rest if head in ADJ else name
+
+
+def photo(noun, n, wide=False):
+    """상품 종류의 n 번째 실물 사진(JPEG). 정사각 600px, wide 면 16:9 480x270(방송 썸네일). 사진이 없으면 None."""
+    names = PHOTOS.get(noun)
+    if not names:
+        return None
+    name = names[n % len(names)]
+    with open(os.path.join(PHOTO_DIR, name.replace('.jpg', '-wide.jpg') if wide else name), 'rb') as f:
+        return f.read()
+
+
 def png(width, height, color):
-    """단색 + 대각선 띠 PNG. 목 상품·방송 썸네일이 깨진 이미지로 보이지 않게 한다."""
+    """단색 + 대각선 띠 PNG. 실물 사진이 없을 때 상품·방송 썸네일이 깨진 이미지로 보이지 않게 한다."""
     light = tuple(min(255, c + 45) for c in color)
     raw = bytearray()
     for y in range(height):
@@ -418,10 +493,12 @@ class Generator:
                 category = CATEGORIES[s % 7]
             b = pick(rng, [(k, BANDS[k][2] * BAND_CATEGORY_WEIGHTS[k][category]) for k in range(4)])
             lo, hi, _, step = BANDS[b]
-            price = rng.randrange(lo // step, hi // step + 1) * step
-            noun = NOUNS[category][i % len(NOUNS[category])]
+            # 난수 소비 순서를 예전과 같게 둔다(편성·시청 결과가 바뀌지 않게). 뽑은 값은 가격대 안 위치로만 쓴다.
+            at = (rng.randrange(lo // step, hi // step + 1) * step - lo) / (hi - lo)
+            noun, price = noun_and_price(category, b, i, at)
+            b = band_of(price)
             self.products.append({
-                'id': i + 1, 'name': f'[합성] {ADJ[(i * 3) % len(ADJ)]} {noun} {i + 1:03d}', 'category': category, 'price': price,
+                'id': i + 1, 'name': f'{ADJ[(i * 3) % len(ADJ)]} {noun}', 'noun': noun, 'category': category, 'price': price,
                 'band': b, 'seller': self.sellers[s], 'seller_no': s,
                 'created_ms': kst_ms(dt.date(2026, 7, 1)) + rng.randrange(0, 24 * DAY),
             })
@@ -557,7 +634,7 @@ class Generator:
                       'starts': b['started'] - DAY, 'ends': b['ended'], 'expires': b['started'] + 7 * DAY, 'issued': 0,
                       'limit': 10000 if b['large'] else 3000, 'created': b['scheduled'] - 2 * DAY, 'promo': pid}
             b['promos'].append({'id': pid, 'open_s': open_s, 'close_s': open_s + dur, 'duration': dur, 'coupon': coupon,
-                                'title': f'[합성] {discount:,}원 방송 쿠폰'})
+                                'title': f'{discount:,}원 방송 쿠폰'})
         b['promos'].sort(key=lambda p: p['open_s'])
 
     def viewer_count(self, b):
@@ -876,7 +953,7 @@ class Generator:
         self.out.write('live', 'broadcast_interaction', lines)
         chats.sort(key=lambda c: c[0])
         self.out.write('live', 'broadcast_chat', [
-            f'{self.next_id("chat")}\t{bid}\t{mid}\t{"테스트 유저" if i == 0 else f"합성회원{i + 1:06d}"}\t{text}\t{ts(at)}'
+            f'{self.next_id("chat")}\t{bid}\t{mid}\t{"테스트 유저" if i == 0 else f"회원{i + 1:06d}"}\t{text}\t{ts(at)}'
             for at, mid, i, text in chats])
         self.out.write('live', 'broadcast_member_like', likes)
         self.out.rows('live', 'broadcast_like_aggregate', [(bid, liked_total, len(likes))])
@@ -1214,8 +1291,8 @@ class Generator:
         def account(identifier, n, name, role, created):
             return (identifier, f'syn-{n:06d}@synthetic.invalid', '!synthetic-no-login', name, role, ts(created), ts(created), 0)
 
-        accounts = [account(member_id(i), i + 1, f'합성회원{i + 1:06d}', 'USER', self.signups[i]) for i in range(1, self.n_members)]
-        accounts += [account(self.sellers[s], self.n_members + s, f'[합성] 판매자 {s + 1:02d}', 'SELLER', self.start_ms - 200 * DAY)
+        accounts = [account(member_id(i), i + 1, f'회원{i + 1:06d}', 'USER', self.signups[i]) for i in range(1, self.n_members)]
+        accounts += [account(self.sellers[s], self.n_members + s, store_name(s), 'SELLER', self.start_ms - 200 * DAY)
                      for s in range(1, N_SELLERS)]
         out.rows('member', 'members', accounts)
 
@@ -1223,14 +1300,17 @@ class Generator:
         thumbs = []
         for b in self.broadcasts:
             b['thumbnail'] = syn_uuid(10, b['id'])
-            content = png(240, 135, CATEGORY_COLOR[self.main_category(b)])
-            thumbs.append((b['thumbnail'], b['host'], 'image/png', '\\x' + content.hex()))
+            hero = b['products'][0]
+            content = photo(hero['noun'], hero['id'], wide=True)
+            kind = 'image/jpeg' if content else 'image/png'
+            content = content or png(240, 135, CATEGORY_COLOR[self.main_category(b)])
+            thumbs.append((b['thumbnail'], b['host'], kind, '\\x' + content.hex()))
         out.rows('live', 'broadcast_thumbnail', thumbs)
         out.rows('live', 'broadcast', [
             (b['id'], ts(b['scheduled'] - 3 * DAY), ts(b['ended']), f'syn-b-{b["id"]}', sha('b', b['id']), self.broadcast_title(b),
              ts(b['scheduled']), f'arn:aws:ivs:ap-northeast-2:000000000000:channel/syn-{b["seller_no"] + 1}',
              f'https://syn.invalid/live/{b["id"]}.m3u8', 'ENDED', ts(b['started']), ts(b['ended']), 2,
-             '테스트 판매자' if b['seller_no'] == 0 else f'[합성] 판매자 {b["seller_no"] + 1:02d}', '합성(synthetic) 데모 데이터로 만든 방송이다.',
+             store_name(b['seller_no']), f'{store_name(b["seller_no"])}의 라이브 방송입니다.',
              b['thumbnail'], b['host']) for b in self.broadcasts])   # seller_id: 방송 소유자(Live V12)
         links = []
         for b in self.broadcasts:
@@ -1257,14 +1337,19 @@ class Generator:
         out = self.out
         images = {}
         for p in self.products:
-            content = png(240, 240, tuple(max(0, min(255, c + (p['id'] % 5 - 2) * 14)) for c in CATEGORY_COLOR[p['category']]))
-            images[p['id']] = len(content)
-            out.image(f'syn-product-{p["id"]}.png', content)
+            content = photo(p['noun'], p['id'])
+            if content:
+                ext, kind, side = 'jpg', 'image/jpeg', 600
+            else:
+                ext, kind, side = 'png', 'image/png', 240
+                content = png(240, 240, tuple(max(0, min(255, c + (p['id'] % 5 - 2) * 14)) for c in CATEGORY_COLOR[p['category']]))
+            images[p['id']] = (f'syn-product-{p["id"]}.{ext}', kind, len(content), side)
+            out.image(images[p['id']][0], content)
         out.rows('commercecore', 'product_image',
-                 [(p['id'], f'syn-product-{p["id"]}.png', 'image/png', images[p['id']], 240, 240, f'syn-{p["id"]}.png',
-                   ts(p['created_ms']), ts(p['created_ms'])) for p in self.products])
+                 [(p['id'], name, kind, size, side, side, f'syn-{p["id"]}.{name.rsplit(".", 1)[1]}', ts(p['created_ms']),
+                   ts(p['created_ms'])) for p in self.products for name, kind, size, side in [images[p['id']]]])
         out.rows('commercecore', 'product',
-                 [(p['id'], p['name'], '합성(synthetic) 데모 상품이다.', p['id'], f'syn-product-{p["id"]}', 1, ts(p['created_ms']),
+                 [(p['id'], p['name'], f'{p["name"]}. {CATEGORY_KO[p["category"]]} 카테고리 상품입니다.', p['id'], f'syn-product-{p["id"]}', 1, ts(p['created_ms']),
                    ts(p['created_ms']), p['seller'], p['category'], True, None, 1) for p in self.products])
         out.rows('commercecore', 'sales_info',
                  [(p['id'], p['id'], p['price'], 'ON_SALE', 1, ts(p['created_ms']), ts(p['created_ms']), 1, p['name'])
@@ -1276,7 +1361,7 @@ class Generator:
                   for p in self.products])
         coupons = [pr['coupon'] for b in self.broadcasts for pr in b['promos']]
         out.rows('commercecore', 'coupon_definition',
-                 [(c['id'], c['seller'], f'[합성] 방송 쿠폰 {c["discount"]:,}원 #{c["promo"]}', c['discount'], c['limit'], c['issued'],
+                 [(c['id'], c['seller'], f'방송 쿠폰 {c["discount"]:,}원', c['discount'], c['limit'], c['issued'],
                    ts(c['starts']), ts(c['ends']), ts(c['expires']), c['issued'], ts(c['created']), 1) for c in coupons])
         out.rows('commercecore', 'coupon_target', [(c['id'], t) for c in coupons for t in c['targets']])
         out.rows('commercecore', 'member_coupon',
@@ -1292,7 +1377,7 @@ class Generator:
         order_rows, seller_rows, relay_rows = [], [], []
         for g in self.groups:
             n = g['member_index'] + 1
-            buyer_name = '테스트 유저' if n == 1 else f'합성회원{n:06d}'
+            buyer_name = '테스트 유저' if n == 1 else f'회원{n:06d}'
             for ln in g['lines']:
                 p = ln['product']
                 order_rows.append((ln['id'], ln['number'], None, ln['qty'], p['price'], ln['total'], ln['status'], buyer_name,
@@ -1366,10 +1451,11 @@ class Generator:
 
     def broadcast_title(self, b):
         name = CATEGORY_KO[self.main_category(b)]
+        hero = b['products'][0]['noun']
         if b['large']:
-            return f'[합성] 초대형 {name} 페스타 #{b["id"]}'
+            return f'초대형 {name} 페스타 · {hero} 특가'
         theme = '프리미엄 집중 · ' if b['campaign'] else ''
-        return f'[합성] {theme}{name} 라이브 #{b["id"]}'
+        return f'{theme}{name} 라이브 · {hero}'
 
     def run(self):
         self.build_catalog()

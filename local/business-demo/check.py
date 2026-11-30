@@ -322,12 +322,12 @@ class Checker:
               (SELECT COUNT(*) FROM payment_group WHERE group_number NOT LIKE 'SYN-PG-%'
                  OR (member_id NOT LIKE '5e5e5e5e-%' AND member_id <> '{LOCAL_USER_ID}')),
               (SELECT COUNT(*) FROM orders WHERE order_number NOT LIKE 'SYN-OD-%'),
-              (SELECT COUNT(*) FROM product WHERE name NOT LIKE '[합성]%' OR (seller_id NOT LIKE '5e5e5e5e-%' AND seller_id <> '{LOCAL_SELLER_ID}'))""")[0]
-        live = q('live', f"""SELECT (SELECT COUNT(*) FROM broadcast WHERE request_key NOT LIKE 'syn-%' OR title NOT LIKE '[합성]%'),
+              (SELECT COUNT(*) FROM product WHERE (seller_id NOT LIKE '5e5e5e5e-%' AND seller_id <> '{LOCAL_SELLER_ID}'))""")[0]
+        live = q('live', f"""SELECT (SELECT COUNT(*) FROM broadcast WHERE request_key NOT LIKE 'syn-%'),
               (SELECT COUNT(*) FROM viewer_watch_minute WHERE viewer_id::text NOT LIKE '5e5e5e5e-%'
                  OR (member_id IS NOT NULL AND member_id NOT LIKE '5e5e5e5e-%' AND member_id <> '{LOCAL_USER_ID}'))""")[0]
         pay = q('payment', "SELECT COUNT(*) FROM payment WHERE order_ref NOT LIKE 'SYN-PG-%' OR order_ref !~ '^[A-Za-z0-9_-]{6,50}$'")[0]
-        self.expect('표식: 모든 행이 합성 표식(5e5e5e5e-·SYN-·syn-·[합성], 로컬 테스트 계정 ID 예외)을 가짐', set(core + live + pay) == {'0'},
+        self.expect('표식: 모든 행이 합성 표식(5e5e5e5e-·SYN-·syn-, 로컬 테스트 계정 ID 예외)을 가짐', set(core + live + pay) == {'0'},
                     f'core {core}, live {live}, payment {pay}')
 
     # ------------------------------------------------------------ KPI

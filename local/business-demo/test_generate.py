@@ -86,7 +86,8 @@ class DeterminismTest(unittest.TestCase):
                     head = f'COPY {table} ('
                     body = emitted[emitted.index(head):]
                     self.assertEqual(body[body.index('\n') + 1:body.index('\\.\n')], small().out.text(db, table), table)
-            self.assertTrue((Path(directory) / 'images' / 'syn-product-1.png').stat().st_size > 0)
+            image = next((Path(directory) / 'images').glob('syn-product-1.*'))   # 실물 사진(jpg)이 없으면 png
+            self.assertTrue(image.stat().st_size > 0)
 
 
 class AccountTest(unittest.TestCase):
@@ -266,7 +267,7 @@ class ConstraintTest(unittest.TestCase):
         for w in rows(self.gen, 'live', 'viewer_watch_minute')[:5000]:
             self.assertTrue(w['viewer_id'].startswith('5e5e5e5e-'))
         for b in rows(self.gen, 'live', 'broadcast'):
-            self.assertTrue(b['request_key'].startswith('syn-') and b['title'].startswith('[합성]'))
+            self.assertTrue(b['request_key'].startswith('syn-') and '합성' not in b['title'])
             self.assertTrue(len(b['title']) <= 100)
         for p in rows(self.gen, 'live', 'broadcast_promotion'):
             self.assertTrue(p['request_key'].startswith('syn-'))
@@ -497,7 +498,7 @@ class UpcomingBroadcastTest(unittest.TestCase):
             own = {p['id'] for p in self.sellers[b['seller']]}
             ids = [p['id'] for p in b['products']]
             self.assertTrue(3 <= len(ids) <= 5 and len(set(ids)) == len(ids) and set(ids) <= own)
-            self.assertTrue(b['title'].startswith('[합성]') and len(b['title']) <= 100)
+            self.assertTrue('합성' not in b['title'] and len(b['title']) <= 100)
 
     def test_rerun_keeps_keys_owners_and_products_and_only_moves_time(self):
         later = W.plan_upcoming(self.NOW + 2 * G.DAY, self.sellers)

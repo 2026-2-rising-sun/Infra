@@ -141,7 +141,7 @@ Vite 프록시의 `catalog`·`commercecore`·`notification`만 모의 서버로 
 | 결제 묶음 번호 / Payment `order_ref` | `SYN-PG-<uuid>` |
 | 주문 번호 | `SYN-OD-yyyyMMdd-NNNNNN` |
 | 방송·프로모션 `request_key` | `syn-b-N`, `syn-p-N` |
-| 방송 제목·상품명·쿠폰명 | `[합성]` 접두 |
+| 방송 제목·상품명·쿠폰명·닉네임 | 표식 없음(화면에 그대로 보여 실제 쇼핑몰처럼 쓴다) |
 | 회원 이메일 | `syn-N@synthetic.invalid`, 비밀번호 해시 `!synthetic-no-login` |
 
 ## 알려진 한계
