@@ -1,7 +1,7 @@
 {
   "uid": "business",
   "title": "06 비즈니스 지표",
-  "description": "전체 서비스(모든 판매자) 비즈니스 지표. 방송 통계, 관계 분석, 라이브 참여(L1, L2, 프로모션), 홈 광고 배너(데모 합성), 매출, 결제. PostgreSQL 읽기 전용 계정으로 업무 DB 를 직접 조회하며 Live 의 큰 원본은 롤업(bi 스키마)을 읽는다. 필터: 판매자는 Live 에서 방송 소유자(broadcast.seller_id), 주문, 결제에서 주문의 판매자 기준이다. Live 의 거래액 패널은 그 위에 판매자 상품만 센다. 방송 단위 표, 관계 분석의 금액은 그 방송의 모든 상품이다. 카테고리는 CommerceCore 상품 ID 로 좁힌다. Payment 패널은 판매자만, 방송, 시청자 구분은 Live 패널만 적용. 소유자 없는 기존 방송은 판매자를 고르면 빠진다. 환불, 취소는 방송 거래, 상품 총 거래에서 차감하지 않는다. 로컬은 합성 데이터.",
+  "description": "전체 서비스(모든 판매자) 비즈니스 지표. 방송 통계, 관계 분석, 라이브 참여(시청 유지, 상품 반응, 프로모션), 홈 광고 배너(데모 합성), 매출, 결제. PostgreSQL 읽기 전용 계정으로 업무 DB 를 직접 조회하며 Live 의 큰 원본은 롤업(bi 스키마)을 읽는다. 필터: 판매자는 Live 에서 방송 소유자(broadcast.seller_id), 주문, 결제에서 주문의 판매자 기준이다. Live 의 거래액 패널은 그 위에 판매자 상품만 센다. 방송 단위 표, 관계 분석의 금액은 그 방송의 모든 상품이다. 카테고리는 CommerceCore 상품 ID 로 좁힌다. Payment 패널은 판매자만, 방송, 시청자 구분은 Live 패널만 적용. 소유자 없는 기존 방송은 판매자를 고르면 빠진다. 환불, 취소는 방송 거래, 상품 총 거래에서 차감하지 않는다. 로컬은 합성 데이터.",
   "schemaVersion": 41,
   "version": 4,
   "editable": false,
@@ -1464,7 +1464,7 @@
     },
     {
       "type": "row",
-      "title": "라이브 시청 유지 (L1)",
+      "title": "라이브 시청 유지",
       "collapsed": false,
       "panels": [],
       "id": 6,
@@ -1554,8 +1554,8 @@
     },
     {
       "type": "barchart",
-      "title": "방송 경과 분별 잔존 시청자 곡선",
-      "description": "가로축 = broadcast.started_at 기준 경과 분. 잔존율 = 그 분의 시청자 ÷ 선택 범위의 고유 시청자(방송×사람). 선택 기간에 시작한 방송(방송을 고르면 그 방송)을 겹친 값이다. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
+      "title": "방송 경과 분별 잔존율",
+      "description": "가로축 = 방송 시작(broadcast.started_at) 뒤 지난 분. 잔존율 = 그 분의 시청자 ÷ 선택 범위의 고유 시청자(방송×사람). 막대는 잔존율만 그리고, 시청자 수는 막대에 올렸을 때 나온다. 선택 기간에 시작한 방송(방송을 고르면 그 방송)을 겹친 값이다. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-live"
@@ -1575,23 +1575,36 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "noValue": "-"
+          "unit": "percent",
+          "noValue": "-",
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
         },
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "잔존율 %"
+              "options": "시청자 수"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "percent"
+                "value": "short"
               },
               {
-                "id": "custom.axisPlacement",
-                "value": "right"
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "viz": true,
+                  "legend": true,
+                  "tooltip": false
+                }
               }
             ]
           }
@@ -1601,15 +1614,18 @@
         "xField": "경과 분",
         "orientation": "vertical",
         "showValue": "never",
-        "groupWidth": 0.7,
-        "barWidth": 0.9,
+        "groupWidth": 0.9,
+        "barWidth": 0.95,
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "showLegend": false
         },
         "tooltip": {
           "mode": "multi"
-        }
+        },
+        "xTickLabelSpacing": 80,
+        "xTickLabelRotation": 0
       },
       "id": 11,
       "gridPos": {
@@ -1621,7 +1637,7 @@
     },
     {
       "type": "row",
-      "title": "라이브 상품 반응 (L2)",
+      "title": "라이브 상품 반응",
       "collapsed": false,
       "panels": [],
       "id": 12,
