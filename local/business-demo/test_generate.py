@@ -104,11 +104,15 @@ class AccountTest(unittest.TestCase):
         self.assertFalse(ids & {G.LOCAL_SELLER_ID, G.LOCAL_USER_ID})
         self.assertEqual(len(ids), len(rows(small(), 'member', 'members')))
 
-    def test_local_seller_has_about_a_quarter_of_broadcasts_and_the_latest_two(self):
+    def test_local_seller_is_a_brand_manager_with_eleven_broadcasts_and_the_latest_two(self):
         gen = medium()
         own_ids = {b['id'] for b in rows(gen, 'live', 'broadcast') if b['seller_id'] == G.LOCAL_SELLER_ID}
         own = [b for b in gen.broadcasts if b['id'] in own_ids]
-        self.assertTrue(0.2 <= len(own) / len(gen.broadcasts) <= 0.32, len(own) / len(gen.broadcasts))
+        self.assertEqual(len(own), 11)
+        self.assertTrue(all(b['slot'][0] >= 17 for b in own))
+        products = [p for p in gen.products if p['seller_no'] == 0]
+        self.assertTrue(all(p['category'] == 'BEAUTY' and p['name'].startswith(G.LOCAL_BRAND + ' ') for p in products))
+        self.assertTrue(all(G.LOCAL_BRAND in b['title'] for b in rows(gen, 'live', 'broadcast') if b['seller_id'] == G.LOCAL_SELLER_ID))
         self.assertEqual(str(G.kst_date(own[-1]['started'])), '2026-11-28')
         self.assertEqual(str(G.kst_date(own[-2]['started'])), '2026-11-26')
         self.assertTrue(any(b['large'] for b in own))
@@ -515,7 +519,8 @@ class ScenarioTest(unittest.TestCase):
         off = [c for c in first.values() if G.kst_date(c['at']) != G.ANOMALY_DATE]
         rate = lambda xs: sum(c['outcome'] == 'SUCCESS' for c in xs) / len(xs)
         self.assertGreater(rate(off), 0.88)
-        self.assertLess(rate(on), 0.80)
+        # 설정은 장애일 승인 70%. 작은 구간이라 장애일 표본이 30건 남짓이어서 고정 기준 대신 평소와의 차이로 본다.
+        self.assertLess(rate(on), rate(off) - 0.05, f'{rate(on):.3f} vs {rate(off):.3f} ({len(on)}건)')
 
 
 class UpcomingBroadcastTest(unittest.TestCase):

@@ -12,7 +12,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from generate import (ANOMALY_DATE, ATTRIBUTION_WINDOW, CAMPAIGN_DATE, DEFAULT_MEMBERS, KST, LOCAL_SELLER_ID,  # noqa: E402
+from generate import (ANOMALY_DATE, ATTRIBUTION_WINDOW, CAMPAIGN_DATE, DEFAULT_MEMBERS, KST, LARGE_BROADCASTS, LOCAL_SELLER_FIXED_DAYS,
+                      LOCAL_SELLER_ID, LOCAL_SELLER_REGULAR,  # noqa: E402
                       LOCAL_USER_ID, PAID_STATUSES, attribute)
 
 PROJECT = 'shoppinglive-business-demo'
@@ -169,7 +170,8 @@ class Checker:
         # 비중은 시작한 방송 기준(run.sh web 이 넣는 예정 방송 제외)
         started = [self.owners[bid] for bid in self.spans]
         local = sum(1 for seller in started if seller == LOCAL_SELLER_ID)
-        self.expect('판매자: seller@local.test 가 시작한 방송의 약 25% 를 가짐', 0.2 <= local / len(started) <= 0.32,
+        expected = len(LOCAL_SELLER_FIXED_DAYS) + LOCAL_SELLER_REGULAR + sum(1 for s in LARGE_BROADCASTS.values() if s == 0)
+        self.expect(f'판매자: seller@local.test(수분결 담당자)가 시작한 방송이 {expected}개', local == expected,
                     f'{local} / {len(started)} ({pct(local, len(started))}), 예정 방송 {len(self.owners) - len(started)}, '
                     f'판매자 {len(set(owner.values()))}명, 상품 {len(owner)}')
         taken = q('member', f"""SELECT COUNT(*) FROM members WHERE id IN ('{LOCAL_SELLER_ID}', '{LOCAL_USER_ID}')

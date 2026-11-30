@@ -18,7 +18,7 @@ import generate as G  # noqa: E402
 
 UPCOMING_COUNT = 14
 SLOT_HOURS = (12, 20)                        # 한국 시간
-LOCAL_SLOTS = (1, 4, 7, 10, 13)              # seller@local.test 가 여는 편성
+LOCAL_SLOTS = (4, 11)                        # seller@local.test(수분결 담당자)가 여는 편성
 WEEKDAY_KO = '월화수목금토일'
 
 
@@ -46,7 +46,7 @@ def plan_upcoming(now_ms, sellers):
         category = products[0]['category']
         weekday = WEEKDAY_KO[G.kst_date(scheduled).weekday()]
         plan.append({'k': k, 'key': f'syn-up-{k}', 'seller': seller, 'scheduled': scheduled, 'products': products,
-                     'category': category, 'title': f'{weekday}요일 {G.CATEGORY_KO.get(category, "기타")} 라이브'
+                     'category': category, 'title': f'{weekday}요일 {G.LOCAL_BRAND if seller == G.LOCAL_SELLER_ID else G.CATEGORY_KO.get(category, "기타")} 라이브'
                               + (f' · {G.noun_of(products[0]["name"])}' if products[0].get('name') else ''),
                      'host': G.store_name(0 if seller == G.LOCAL_SELLER_ID else int(seller[-12:], 16) - 1),
                      'thumbnail': G.syn_uuid(11, k)})
