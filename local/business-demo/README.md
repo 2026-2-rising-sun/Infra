@@ -9,6 +9,7 @@
 | 파일 | 역할 |
 |---|---|
 | `generate.py` | 결정적 합성 데이터 생성기(표준 라이브러리만). 테이블별 COPY 파일, `--emit <db>`로 적재 SQL |
+| `banners.sql` | 홈 광고 배너(브랜드 광고 상단·하단, Today's Brand 기획전 배너) 노출·클릭 테이블. 서비스에 수집이 없어 데모만 만든다 |
 | `Migrate.java` | 서비스 bootJar의 Flyway로 서비스 마이그레이션 적용(서비스 기동 시 validate 통과) |
 | `docker-compose.yml` | project `shoppinglive-business-demo`: Postgres 16 + Grafana 12.1.1, profile `web`의 Redis·Kafka |
 | `run.sh` | 적재·확인·웹 실행 |
