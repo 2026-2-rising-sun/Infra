@@ -165,7 +165,7 @@ apply_rollup() {
 print_url() {
   echo
   echo "Grafana : http://127.0.0.1:${DEMO_GRAFANA_PORT}/d/business  (익명 Viewer, 관리자 admin / \${DEMO_GRAFANA_ADMIN_PASSWORD:-demo-admin})"
-  echo "대시보드: ShoppingLive Demo 폴더 > 06 · 비즈니스 지표  — 모든 데이터는 합성(synthetic)이다."
+  echo "대시보드: ShoppingLive Demo 폴더 > 06 비즈니스 지표  — 모든 데이터는 합성(synthetic)이다."
   echo "Postgres: 127.0.0.1:${DEMO_PG_PORT} (demo 계정, DB member·live·commercecore·payment)"
 }
 

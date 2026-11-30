@@ -92,7 +92,7 @@ STORES = ['어반클로젯', '모던무드', '데일리룩', '글로우랩', '�
 
 # 홈 브랜드 광고 띠 배너 2개(Frontend brandBanners.ts 의 수분결·코지홈). 홈에는 상단(추천 상품 아래)·하단(Today's Brand 아래)
 # 두 자리가 있고, 위치 효과를 브랜드 효과와 나눠 보려고 매주 두 배너의 자리를 맞바꿔 건 것으로 만든다.
-BRAND_ADS = [('sugyeol', '수분결 · 단계별 피부 보습', 1.1, 1.15), ('cozyhome', '코지홈 · 포근한 겨울 침실', 0.9, 0.85)]  # (키, 제목, 클릭률 배수, 전환 배수)
+BRAND_ADS = [('sugyeol', '수분결 (단계별 피부 보습)', 1.1, 1.15), ('cozyhome', '코지홈 (포근한 겨울 침실)', 0.9, 0.85)]  # (키, 제목, 클릭률 배수, 전환 배수)
 AD_POSITIONS = {'TOP': (0.78, 0.015), 'BOTTOM': (0.46, 0.008)}   # 자리: (홈 방문 대비 노출 비율, 기준 클릭률)
 # Today's Brand 기획전 배너(Frontend mockPromotions.ts). 한 페이지 2장, 최대 3페이지이고 새로 시작한 기획전이 앞 페이지에 온다.
 # 기획전마다 3주씩 걸리고 며칠 간격으로 바뀐다. 소재는 처음에 잘 눌리다가 날이 갈수록 덜 눌린다(피로도).
@@ -1488,11 +1488,10 @@ class Generator:
         name = CATEGORY_KO[self.main_category(b)]
         hero = b['products'][0]['noun']
         if b['seller_no'] == 0:
-            return f'{LOCAL_BRAND} 브랜드 데이 · {hero} 특가' if b['large'] else f'{LOCAL_BRAND} 라이브 · {hero}'
+            return f'[{LOCAL_BRAND} 브랜드 데이] {hero} 특가' if b['large'] else f'[{LOCAL_BRAND}] {hero} 라이브'
         if b['large']:
-            return f'초대형 {name} 페스타 · {hero} 특가'
-        theme = '프리미엄 집중 · ' if b['campaign'] else ''
-        return f'{theme}{name} 라이브 · {hero}'
+            return f'[초대형 {name} 페스타] {hero} 특가'
+        return f'[{"프리미엄 집중" if b["campaign"] else name}] {hero} 라이브'
 
     def build_banners(self):
         """홈 브랜드 광고·기획전 배너의 일별·자리별 노출과 클릭. 별도 난수를 써서 다른 데이터의 결과를 바꾸지 않는다.

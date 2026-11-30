@@ -1,7 +1,7 @@
 {
   "uid": "business",
-  "title": "06 · 비즈니스 지표",
-  "description": "전체 서비스(모든 판매자) 비즈니스 지표. 방송 통계·관계 분석·라이브 참여(L1·L2·프로모션)·홈 광고 배너(데모 합성)·매출·결제. PostgreSQL 읽기 전용 계정으로 업무 DB 를 직접 조회하며 Live 의 큰 원본은 롤업(bi 스키마)을 읽는다. 필터: 판매자는 Live 에서 방송 소유자(broadcast.seller_id), 주문·결제에서 주문의 판매자 기준이다. Live 의 거래액 패널은 그 위에 판매자 상품만 센다. 방송 단위 표·관계 분석의 금액은 그 방송의 모든 상품이다. 카테고리는 CommerceCore 상품 ID 로 좁힌다. Payment 패널은 판매자만, 방송·시청자 구분은 Live 패널만 적용. 소유자 없는 기존 방송은 판매자를 고르면 빠진다. 환불·취소는 방송 거래·상품 총 거래에서 차감하지 않는다. 로컬은 합성 데이터.",
+  "title": "06 비즈니스 지표",
+  "description": "전체 서비스(모든 판매자) 비즈니스 지표. 방송 통계, 관계 분석, 라이브 참여(L1, L2, 프로모션), 홈 광고 배너(데모 합성), 매출, 결제. PostgreSQL 읽기 전용 계정으로 업무 DB 를 직접 조회하며 Live 의 큰 원본은 롤업(bi 스키마)을 읽는다. 필터: 판매자는 Live 에서 방송 소유자(broadcast.seller_id), 주문, 결제에서 주문의 판매자 기준이다. Live 의 거래액 패널은 그 위에 판매자 상품만 센다. 방송 단위 표, 관계 분석의 금액은 그 방송의 모든 상품이다. 카테고리는 CommerceCore 상품 ID 로 좁힌다. Payment 패널은 판매자만, 방송, 시청자 구분은 Live 패널만 적용. 소유자 없는 기존 방송은 판매자를 고르면 빠진다. 환불, 취소는 방송 거래, 상품 총 거래에서 차감하지 않는다. 로컬은 합성 데이터.",
   "schemaVersion": 41,
   "version": 4,
   "editable": false,
@@ -26,8 +26,8 @@
           "type": "grafana-postgresql-datasource",
           "uid": "pg-commercecore"
         },
-        "query": "SELECT seller_id AS __value, left(seller_id, 8) || '…' || right(seller_id, 4) || ' · 상품 ' || COUNT(*) AS __text FROM product WHERE seller_id IS NOT NULL GROUP BY seller_id ORDER BY seller_id",
-        "definition": "SELECT seller_id AS __value, left(seller_id, 8) || '…' || right(seller_id, 4) || ' · 상품 ' || COUNT(*) AS __text FROM product WHERE seller_id IS NOT NULL GROUP BY seller_id ORDER BY seller_id",
+        "query": "SELECT seller_id AS __value, left(seller_id, 8) || '…' || right(seller_id, 4) || ' (상품 ' || COUNT(*) || '개)' AS __text FROM product WHERE seller_id IS NOT NULL GROUP BY seller_id ORDER BY seller_id",
+        "definition": "SELECT seller_id AS __value, left(seller_id, 8) || '…' || right(seller_id, 4) || ' (상품 ' || COUNT(*) || '개)' AS __text FROM product WHERE seller_id IS NOT NULL GROUP BY seller_id ORDER BY seller_id",
         "refresh": 1,
         "multi": true,
         "includeAll": true,
@@ -200,7 +200,7 @@
   "panels": [
     {
       "type": "row",
-      "title": "핵심 지표 · 선택 기간 vs 전월 같은 기간",
+      "title": "핵심 지표 (선택 기간 vs 전월 같은 기간)",
       "collapsed": false,
       "panels": [],
       "id": 1,
@@ -290,8 +290,8 @@
     },
     {
       "type": "stat",
-      "title": "시청→구매 전환율 (로그인 시청자) · 방송 전체 상품 기준",
-      "description": "로그인 시청자(방송×회원) 중 그 방송에 귀속된 주문이 있는 비율. 시청 시작 시각(first_seen) 기준 기간. 카테고리 필터는 그 카테고리 상품이 연결된 방송으로 좁힌다. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매·금액)을 센다.",
+      "title": "시청→구매 전환율 (로그인 시청자, 방송 전체 상품 기준)",
+      "description": "로그인 시청자(방송×회원) 중 그 방송에 귀속된 주문이 있는 비율. 시청 시작 시각(first_seen) 기준 기간. 카테고리 필터는 그 카테고리 상품이 연결된 방송으로 좁힌다. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매, 금액)을 센다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-live"
@@ -368,7 +368,7 @@
     {
       "type": "stat",
       "title": "결제 승인 성공률 (결제 기준)",
-      "description": "결제 1건당 최종 결과 1개로 센다(중복 제거). 승인 ÷ (승인 + 미승인 종료). 승인 = payment.status APPROVED·PARTIALLY_REFUNDED·REFUNDED(이후 환불 포함), 미승인 종료 = CANCELED(거절 후 포기·기한 만료·보상 취소). 진행 중(CREATED·APPROVING)·결과 불명(UNKNOWN)은 제외. payment.created_at 기준. 재시도 호출마다 세는 시도 기준 승인율과 다르다. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
+      "description": "결제 1건당 최종 결과 1개로 센다(중복 제거). 승인 ÷ (승인 + 미승인 종료). 승인 = payment.status APPROVED, PARTIALLY_REFUNDED, REFUNDED(이후 환불 포함), 미승인 종료 = CANCELED(거절 후 포기, 기한 만료, 보상 취소). 진행 중(CREATED, APPROVING), 결과 불명(UNKNOWN)은 제외. payment.created_at 기준. 재시도 호출마다 세는 시도 기준 승인율과 다르다. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-payment"
@@ -444,8 +444,8 @@
     },
     {
       "type": "stat",
-      "title": "결제 후 취소·환불율 (건수)",
-      "description": "건수 기준. 결제 완료 주문(payment_group: PAID·PARTIALLY_REFUNDED·REFUNDED·CANCEL_PENDING) 중 성공한 환불(refund_request SUCCESS)이 1건 이상인 비율. 주문 생성 시각 기준이라 이후 환불이 생기면 과거 값도 바뀐다. 늦은 승인 자동 보상(시스템 취소)은 고객 취소가 아니라 제외. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다. 판매자·카테고리를 고르면 그 항목이 있는 묶음에서 그 항목의 금액·환불·쿠폰 할인만 센다.",
+      "title": "결제 후 취소, 환불율 (건수)",
+      "description": "건수 기준. 결제 완료 주문(payment_group: PAID, PARTIALLY_REFUNDED, REFUNDED, CANCEL_PENDING) 중 성공한 환불(refund_request SUCCESS)이 1건 이상인 비율. 주문 생성 시각 기준이라 이후 환불이 생기면 과거 값도 바뀐다. 늦은 승인 자동 보상(시스템 취소)은 고객 취소가 아니라 제외. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다. 판매자, 카테고리를 고르면 그 항목이 있는 묶음에서 그 항목의 금액, 환불, 쿠폰 할인만 센다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -460,7 +460,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\ng AS (SELECT p.p, pg.id,\n  pg.coupon_id IS NOT NULL AND (('__all' IN (${seller:sqlstring}) AND '__all' IN (${category:sqlstring})) OR SUM(o.discount_amount) > 0) AS coupon_used,\n  SUM(o.total_amount) AS total, SUM(o.discount_amount) AS discount, SUM(o.payable_amount) AS payable,\n  COALESCE(SUM(rf.refunded), 0) AS refunded, COUNT(rf.order_id) > 0 AS has_refund\n  FROM p JOIN payment_group pg ON pg.created_at >= p.f AND pg.created_at < p.t\n  JOIN orders o ON o.payment_group_id = pg.id AND ('__all' IN (${seller:sqlstring}) OR o.seller_id_snapshot IN (${seller:sqlstring})) AND ('__all' IN (${category:sqlstring}) OR o.product_id_snapshot IN (SELECT id FROM product WHERE category IN (${category:sqlstring})))\n  LEFT JOIN (SELECT t.order_id, SUM(t.refund_amount) AS refunded FROM refund_target_order t JOIN refund_request q ON q.id = t.refund_request_id WHERE q.status = 'SUCCESS' GROUP BY t.order_id) rf ON rf.order_id = o.id\n  WHERE pg.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING')\n  GROUP BY p.p, pg.id),\ns AS (SELECT 100.0 * COUNT(*) FILTER (WHERE p = 'cur' AND has_refund) / NULLIF(COUNT(*) FILTER (WHERE p = 'cur'), 0) AS cur,\n  100.0 * COUNT(*) FILTER (WHERE p = 'prev' AND has_refund) / NULLIF(COUNT(*) FILTER (WHERE p = 'prev'), 0) AS prev FROM g)\nSELECT ROUND(cur::numeric, 1) AS \"결제 후 취소·환불율\", ROUND(prev::numeric, 1) AS \"전월 같은 기간\", ROUND((cur - prev)::numeric, 1) AS \"전월 대비 %p\" FROM s"
+          "rawSql": "WITH r AS (SELECT $__timeFrom()::timestamptz AS f, $__timeTo()::timestamptz AS t),\np AS (SELECT 'cur' AS p, f, t FROM r UNION ALL SELECT 'prev', f - interval '1 month', t - interval '1 month' FROM r),\ng AS (SELECT p.p, pg.id,\n  pg.coupon_id IS NOT NULL AND (('__all' IN (${seller:sqlstring}) AND '__all' IN (${category:sqlstring})) OR SUM(o.discount_amount) > 0) AS coupon_used,\n  SUM(o.total_amount) AS total, SUM(o.discount_amount) AS discount, SUM(o.payable_amount) AS payable,\n  COALESCE(SUM(rf.refunded), 0) AS refunded, COUNT(rf.order_id) > 0 AS has_refund\n  FROM p JOIN payment_group pg ON pg.created_at >= p.f AND pg.created_at < p.t\n  JOIN orders o ON o.payment_group_id = pg.id AND ('__all' IN (${seller:sqlstring}) OR o.seller_id_snapshot IN (${seller:sqlstring})) AND ('__all' IN (${category:sqlstring}) OR o.product_id_snapshot IN (SELECT id FROM product WHERE category IN (${category:sqlstring})))\n  LEFT JOIN (SELECT t.order_id, SUM(t.refund_amount) AS refunded FROM refund_target_order t JOIN refund_request q ON q.id = t.refund_request_id WHERE q.status = 'SUCCESS' GROUP BY t.order_id) rf ON rf.order_id = o.id\n  WHERE pg.status IN ('PAID','PARTIALLY_REFUNDED','REFUNDED','CANCEL_PENDING')\n  GROUP BY p.p, pg.id),\ns AS (SELECT 100.0 * COUNT(*) FILTER (WHERE p = 'cur' AND has_refund) / NULLIF(COUNT(*) FILTER (WHERE p = 'cur'), 0) AS cur,\n  100.0 * COUNT(*) FILTER (WHERE p = 'prev' AND has_refund) / NULLIF(COUNT(*) FILTER (WHERE p = 'prev'), 0) AS prev FROM g)\nSELECT ROUND(cur::numeric, 1) AS \"결제 후 취소, 환불율\", ROUND(prev::numeric, 1) AS \"전월 같은 기간\", ROUND((cur - prev)::numeric, 1) AS \"전월 대비 %p\" FROM s"
         }
       ],
       "fieldConfig": {
@@ -521,7 +521,7 @@
     },
     {
       "type": "row",
-      "title": "방송 통계 · 전체 서비스 (선택 기간에 시작한 방송)",
+      "title": "방송 통계 (전체 서비스, 선택 기간에 시작한 방송)",
       "collapsed": false,
       "panels": [],
       "id": 101,
@@ -766,7 +766,7 @@
     {
       "type": "stat",
       "title": "상품 총 거래액 (방송 시간 내)",
-      "description": "시청 여부와 무관하게 방송 시간 중 결제된 방송 상품 주문(broadcast_window_order). 겹치는 방송의 같은 주문은 한 번만 센다. 환불·취소는 차감하지 않는다. 시청자 구분 필터는 적용하지 않는다. 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
+      "description": "시청 여부와 무관하게 방송 시간 중 결제된 방송 상품 주문(broadcast_window_order). 겹치는 방송의 같은 주문은 한 번만 센다. 환불, 취소는 차감하지 않는다. 시청자 구분 필터는 적용하지 않는다. 선택 기간에 시작한 방송 기준, 전월 = 1개월 앞 같은 길이. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-live"
@@ -842,8 +842,8 @@
     },
     {
       "type": "table",
-      "title": "방송별 통계 · 방송 전체 상품 기준",
-      "description": "방송 전체 값(시청자 구분 필터는 적용하지 않는다). 방송 거래 = 클릭 후 24시간 last-click, 상품 총 거래 = 방송 시간 내 결제. 최근 100개. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매·금액)을 센다.",
+      "title": "방송별 통계 (방송 전체 상품 기준)",
+      "description": "방송 전체 값(시청자 구분 필터는 적용하지 않는다). 방송 거래 = 클릭 후 24시간 last-click, 상품 총 거래 = 방송 시간 내 결제. 최근 100개. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매, 금액)을 센다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-live"
@@ -930,7 +930,7 @@
     },
     {
       "type": "timeseries",
-      "title": "일별 누적 시청수 · 채팅 · 공유",
+      "title": "일별 누적 시청수, 채팅, 공유",
       "description": "서울 시각 일별 합계. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
@@ -980,7 +980,7 @@
     {
       "type": "timeseries",
       "title": "일별 방송 거래액(24시간 귀속) vs 상품 총 거래액(방송 시간 내)",
-      "description": "결제 시각 기준 서울 일별 합계. 환불·취소 미차감.",
+      "description": "결제 시각 기준 서울 일별 합계. 환불, 취소 미차감.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-live"
@@ -1028,7 +1028,7 @@
     },
     {
       "type": "row",
-      "title": "관계 분석 · 무엇이 구매로 이어지는가",
+      "title": "관계 분석: 무엇이 구매로 이어지는가",
       "collapsed": false,
       "panels": [],
       "id": 117,
@@ -1041,8 +1041,8 @@
     },
     {
       "type": "table",
-      "title": "시청 시간 구간 × 구매 전환 · 방송 전체 상품 기준",
-      "description": "시청 분 행 수 구간별 전환율. 시청자 = 방송×사람, 구매자 = 그 방송에 귀속 주문이 있는 회원(비회원은 귀속 불가라 0). Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매·금액)을 센다.",
+      "title": "시청 시간 구간 × 구매 전환 (방송 전체 상품 기준)",
+      "description": "시청 분 행 수 구간별 전환율. 시청자 = 방송×사람, 구매자 = 그 방송에 귀속 주문이 있는 회원(비회원은 귀속 불가라 0). Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매, 금액)을 센다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-live"
@@ -1131,8 +1131,8 @@
     },
     {
       "type": "table",
-      "title": "채팅 · 좋아요 참여 × 구매 전환 · 방송 전체 상품 기준",
-      "description": "채팅한 사람 / 좋아요만 누른 사람 / 둘 다 안 한 사람. 시청자 = 방송×사람, 구매자 = 그 방송에 귀속 주문이 있는 회원(비회원은 귀속 불가라 0). Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매·금액)을 센다.",
+      "title": "채팅, 좋아요 참여 × 구매 전환 (방송 전체 상품 기준)",
+      "description": "채팅한 사람 / 좋아요만 누른 사람 / 둘 다 안 한 사람. 시청자 = 방송×사람, 구매자 = 그 방송에 귀속 주문이 있는 회원(비회원은 귀속 불가라 0). Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매, 금액)을 센다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-live"
@@ -1221,8 +1221,8 @@
     },
     {
       "type": "table",
-      "title": "방송 알림 신청 × 구매 전환 · 방송 전체 상품 기준",
-      "description": "방송별 마지막 알림 상태가 신청인 시청자와 아닌 시청자. 시청자 = 방송×사람, 구매자 = 그 방송에 귀속 주문이 있는 회원(비회원은 귀속 불가라 0). Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매·금액)을 센다.",
+      "title": "방송 알림 신청 × 구매 전환 (방송 전체 상품 기준)",
+      "description": "방송별 마지막 알림 상태가 신청인 시청자와 아닌 시청자. 시청자 = 방송×사람, 구매자 = 그 방송에 귀속 주문이 있는 회원(비회원은 귀속 불가라 0). Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매, 금액)을 센다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-live"
@@ -1312,7 +1312,7 @@
     {
       "type": "table",
       "title": "쿠폰 사용 × 객단가",
-      "description": "전체 결제 완료 묶음(방송 경유 여부 무관)을 쿠폰 사용 여부로 나눈다. 환불 미차감. 판매자·카테고리를 고르면 그 항목이 있는 묶음에서 그 항목의 금액·환불·쿠폰 할인만 센다.",
+      "description": "전체 결제 완료 묶음(방송 경유 여부 무관)을 쿠폰 사용 여부로 나눈다. 환불 미차감. 판매자, 카테고리를 고르면 그 항목이 있는 묶음에서 그 항목의 금액, 환불, 쿠폰 할인만 센다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -1399,8 +1399,8 @@
     },
     {
       "type": "table",
-      "title": "요일 × 시작 시각 · 구매 전환율 · 방송 전체 상품 기준",
-      "description": "방송 시작 요일·시각(KST)별 로그인 시청자 전환율. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매·금액)을 센다.",
+      "title": "요일 × 시작 시각 구매 전환율 (방송 전체 상품 기준)",
+      "description": "방송 시작 요일, 시각(KST)별 로그인 시청자 전환율. Live 값은 롤업(bi 스키마, 5분 주기 갱신) 기준이다. 방송 전체 상품 기준: 카테고리를 골라도 그 카테고리 상품이 연결된 방송의 모든 상품(구매, 금액)을 센다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-live"
@@ -1464,7 +1464,7 @@
     },
     {
       "type": "row",
-      "title": "라이브 · 시청 유지 (L1)",
+      "title": "라이브 시청 유지 (L1)",
       "collapsed": false,
       "panels": [],
       "id": 6,
@@ -1621,7 +1621,7 @@
     },
     {
       "type": "row",
-      "title": "라이브 · 상품 반응 (L2)",
+      "title": "라이브 상품 반응 (L2)",
       "collapsed": false,
       "panels": [],
       "id": 12,
@@ -1789,7 +1789,7 @@
     {
       "type": "table",
       "title": "방송 상품별 노출 대비 클릭률",
-      "description": "선택 방송(All 이면 전체)의 broadcast_product 상품별 노출·상세 클릭·바로 구매 클릭(선택 기간). 상품명은 CommerceCore DB product.name 을 상품 ID 로 붙인다(Grafana 변환, 없는 상품은 이름 빈칸).",
+      "description": "선택 방송(All 이면 전체)의 broadcast_product 상품별 노출, 상세 클릭, 바로 구매 클릭(선택 기간). 상품명은 CommerceCore DB product.name 을 상품 ID 로 붙인다(Grafana 변환, 없는 상품은 이름 빈칸).",
       "datasource": {
         "type": "datasource",
         "uid": "-- Mixed --"
@@ -1913,7 +1913,7 @@
     },
     {
       "type": "row",
-      "title": "라이브 · 프로모션 (방송 안 쿠폰 배너)",
+      "title": "라이브 프로모션 (방송 안 쿠폰 배너)",
       "collapsed": false,
       "panels": [],
       "id": 22,
@@ -2081,7 +2081,7 @@
     {
       "type": "bargauge",
       "title": "프로모션 단계별 전환 (노출 → 클릭 → 발급 → 사용)",
-      "description": "선택 기간·방송의 합계. 노출·클릭은 이벤트 건수, 발급은 고유 회원×프로모션, 사용은 결제 성공 주문에 쓰인 건수. 단위가 달라 엄밀한 단계 전환은 아니다.",
+      "description": "선택 기간, 방송의 합계. 노출, 클릭은 이벤트 건수, 발급은 고유 회원×프로모션, 사용은 결제 성공 주문에 쓰인 건수. 단위가 달라 엄밀한 단계 전환은 아니다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-live"
@@ -2134,7 +2134,7 @@
     {
       "type": "table",
       "title": "프로모션별 단계 전환",
-      "description": "프로모션(broadcast_promotion)별 노출·클릭·발급·사용·닫기와 단계 비율. 활동이 있는 프로모션만(방송을 고르면 그 방송 전체). 최근 50개.",
+      "description": "프로모션(broadcast_promotion)별 노출, 클릭, 발급, 사용, 닫기와 단계 비율. 활동이 있는 프로모션만(방송을 고르면 그 방송 전체). 최근 50개.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-live"
@@ -2222,7 +2222,7 @@
     },
     {
       "type": "row",
-      "title": "홈 광고 배너 · 브랜드 광고(상단·하단)와 Today’s Brand 기획전 배너 (데모 합성 데이터)",
+      "title": "홈 광고 배너: 브랜드 광고(상단, 하단)와 Today’s Brand 기획전 배너 (데모 합성 데이터)",
       "collapsed": false,
       "panels": [],
       "id": 128,
@@ -2235,8 +2235,8 @@
     },
     {
       "type": "barchart",
-      "title": "브랜드 광고 · 위치별 클릭률과 클릭 후 구매 전환율",
-      "description": "수분결·코지홈 브랜드 광고가 상단(추천 상품 아래)에 걸렸을 때와 하단(Today’s Brand 아래)에 걸렸을 때를 비교한다. 두 배너는 매주 자리를 맞바꿔 브랜드 차이가 섞이지 않는다. 클릭률 = 클릭 ÷ 노출. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출·클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자·카테고리·방송 필터는 적용하지 않는다.",
+      "title": "브랜드 광고 위치별 클릭률과 클릭 후 구매 전환율",
+      "description": "수분결, 코지홈 브랜드 광고가 상단(추천 상품 아래)에 걸렸을 때와 하단(Today’s Brand 아래)에 걸렸을 때를 비교한다. 두 배너는 매주 자리를 맞바꿔 브랜드 차이가 섞이지 않는다. 클릭률 = 클릭 ÷ 노출. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출, 클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자, 카테고리, 방송 필터는 적용하지 않는다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -2286,8 +2286,8 @@
     },
     {
       "type": "timeseries",
-      "title": "브랜드 광고 · 일별 클릭률 (상단 vs 하단)",
-      "description": "서울 날짜별 자리별 클릭률. 주마다 자리에 걸린 브랜드가 바뀌어도 상단·하단 차이가 유지되는지 본다. 데모 합성 데이터: 서비스에는 아직 배너 노출·클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자·카테고리·방송 필터는 적용하지 않는다.",
+      "title": "브랜드 광고 일별 클릭률 (상단 vs 하단)",
+      "description": "서울 날짜별 자리별 클릭률. 주마다 자리에 걸린 브랜드가 바뀌어도 상단, 하단 차이가 유지되는지 본다. 데모 합성 데이터: 서비스에는 아직 배너 노출, 클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자, 카테고리, 방송 필터는 적용하지 않는다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -2337,8 +2337,8 @@
     },
     {
       "type": "table",
-      "title": "브랜드 광고 · 브랜드 × 위치",
-      "description": "브랜드마다 상단·하단에 걸린 날의 노출·클릭·전환. 위치 효과와 브랜드 효과를 나눠 본다. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출·클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자·카테고리·방송 필터는 적용하지 않는다.",
+      "title": "브랜드 광고 브랜드 × 위치",
+      "description": "브랜드마다 상단, 하단에 걸린 날의 노출, 클릭, 전환. 위치 효과와 브랜드 효과를 나눠 본다. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출, 클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자, 카테고리, 방송 필터는 적용하지 않는다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -2401,8 +2401,8 @@
     },
     {
       "type": "barchart",
-      "title": "기획전 배너 · 페이지별 클릭률과 클릭 후 구매 전환율",
-      "description": "Today’s Brand 기획전 배너는 한 페이지에 2장, 최대 3페이지이고 새로 시작한 기획전이 앞 페이지에 온다. 몇 번째 페이지에 걸렸는지에 따른 차이. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출·클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자·카테고리·방송 필터는 적용하지 않는다.",
+      "title": "기획전 배너 페이지별 클릭률과 클릭 후 구매 전환율",
+      "description": "Today’s Brand 기획전 배너는 한 페이지에 2장, 최대 3페이지이고 새로 시작한 기획전이 앞 페이지에 온다. 몇 번째 페이지에 걸렸는지에 따른 차이. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출, 클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자, 카테고리, 방송 필터는 적용하지 않는다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -2452,8 +2452,8 @@
     },
     {
       "type": "timeseries",
-      "title": "기획전 배너 · 일별 클릭률과 클릭 후 구매 전환율",
-      "description": "서울 날짜별 기획전 배너 전체의 클릭률과 클릭 후 구매 전환율. 기획전이 바뀌는 날 흐름이 달라진다. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출·클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자·카테고리·방송 필터는 적용하지 않는다.",
+      "title": "기획전 배너 일별 클릭률과 클릭 후 구매 전환율",
+      "description": "서울 날짜별 기획전 배너 전체의 클릭률과 클릭 후 구매 전환율. 기획전이 바뀌는 날 흐름이 달라진다. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출, 클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자, 카테고리, 방송 필터는 적용하지 않는다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -2504,7 +2504,7 @@
     {
       "type": "table",
       "title": "기획전 배너별 성과",
-      "description": "선택 기간에 걸린 기획전 배너별 노출·클릭·전환, 클릭률 높은 순. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출·클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자·카테고리·방송 필터는 적용하지 않는다.",
+      "description": "선택 기간에 걸린 기획전 배너별 노출, 클릭, 전환, 클릭률 높은 순. 클릭 후 구매 전환율 = 배너를 누른 로그인 회원 클릭 중 24시간 안에 결제한 주문(orders)이 있는 비율. 비로그인 클릭은 분모에서 뺀다. 데모 합성 데이터: 서비스에는 아직 배너 노출, 클릭 수집이 없고, 데모 적재(banners.sql)만 ad_banner* 테이블을 만든다. 판매자, 카테고리, 방송 필터는 적용하지 않는다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -2567,7 +2567,7 @@
     },
     {
       "type": "row",
-      "title": "매출 · 주문 (CommerceCore)",
+      "title": "매출, 주문 (CommerceCore)",
       "collapsed": false,
       "panels": [],
       "id": 28,
@@ -2581,7 +2581,7 @@
     {
       "type": "stat",
       "title": "순매출",
-      "description": "결제 완료 주문 항목(orders.status PAID·PARTIALLY_REFUNDED·REFUNDED·CANCEL_PENDING)의 payable_amount(쿠폰 할인 후)에서 성공 환불액(refund_target_order, refund_request SUCCESS)을 뺀 순매출. 주문 생성 시각(orders.created_at) 기준이라 이후 환불은 원래 주문일에서 빠진다. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
+      "description": "결제 완료 주문 항목(orders.status PAID, PARTIALLY_REFUNDED, REFUNDED, CANCEL_PENDING)의 payable_amount(쿠폰 할인 후)에서 성공 환불액(refund_target_order, refund_request SUCCESS)을 뺀 순매출. 주문 생성 시각(orders.created_at) 기준이라 이후 환불은 원래 주문일에서 빠진다. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -2812,7 +2812,7 @@
     {
       "type": "timeseries",
       "title": "일별 순매출 (전주 같은 요일 비교)",
-      "description": "결제 완료 주문 항목(orders.status PAID·PARTIALLY_REFUNDED·REFUNDED·CANCEL_PENDING)의 payable_amount(쿠폰 할인 후)에서 성공 환불액(refund_target_order, refund_request SUCCESS)을 뺀 순매출. 주문 생성 시각(orders.created_at) 기준이라 이후 환불은 원래 주문일에서 빠진다. 서울 시각 기준 일 단위, 비교 계열은 7일 전 같은 요일.",
+      "description": "결제 완료 주문 항목(orders.status PAID, PARTIALLY_REFUNDED, REFUNDED, CANCEL_PENDING)의 payable_amount(쿠폰 할인 후)에서 성공 환불액(refund_target_order, refund_request SUCCESS)을 뺀 순매출. 주문 생성 시각(orders.created_at) 기준이라 이후 환불은 원래 주문일에서 빠진다. 서울 시각 기준 일 단위, 비교 계열은 7일 전 같은 요일.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -2881,7 +2881,7 @@
     {
       "type": "stat",
       "title": "쿠폰 사용 주문 비중",
-      "description": "결제 완료 payment_group 중 coupon_id 가 있는 비율(건수). 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다. 판매자·카테고리를 고르면 그 항목이 있는 묶음에서 그 항목의 금액·환불·쿠폰 할인만 센다.",
+      "description": "결제 완료 payment_group 중 coupon_id 가 있는 비율(건수). 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다. 판매자, 카테고리를 고르면 그 항목이 있는 묶음에서 그 항목의 금액, 환불, 쿠폰 할인만 센다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -3084,7 +3084,7 @@
     },
     {
       "type": "row",
-      "title": "결제 · 취소 · 환불 (Payment · CommerceCore)",
+      "title": "결제, 취소, 환불 (Payment, CommerceCore)",
       "collapsed": false,
       "panels": [],
       "id": 39,
@@ -3098,7 +3098,7 @@
     {
       "type": "stat",
       "title": "결제 승인 성공률 (시도 기준)",
-      "description": "토스 승인 호출 1회마다 센다(재시도 포함, 중복 제거 없음). pg_call kind=CONFIRM 중 outcome SUCCESS ÷ 전체(DECLINED·NOT_SENT·UNKNOWN 포함). requested_at 기준. 결제 기준 승인율보다 낮게 나오는 것이 정상. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
+      "description": "토스 승인 호출 1회마다 센다(재시도 포함, 중복 제거 없음). pg_call kind=CONFIRM 중 outcome SUCCESS ÷ 전체(DECLINED, NOT_SENT, UNKNOWN 포함). requested_at 기준. 결제 기준 승인율보다 낮게 나오는 것이 정상. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-payment"
@@ -3175,7 +3175,7 @@
     {
       "type": "table",
       "title": "결제 실패 사유 (승인 호출, 전월 비교)",
-      "description": "pg_call kind=CONFIRM 중 SUCCESS 가 아닌 호출의 outcome·result_code(토스 오류 코드)별 건수. NOT_SENT = 토스에 보내지 못함, UNKNOWN = 응답을 받지 못함. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
+      "description": "pg_call kind=CONFIRM 중 SUCCESS 가 아닌 호출의 outcome, result_code(토스 오류 코드)별 건수. NOT_SENT = 토스에 보내지 못함, UNKNOWN = 응답을 받지 못함. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-payment"
@@ -3227,8 +3227,8 @@
     },
     {
       "type": "stat",
-      "title": "결제 후 취소·환불율 (금액)",
-      "description": "금액 기준. 성공 환불액(refund_request SUCCESS 의 refund_amount) ÷ 결제 완료 payment_group 의 payable_amount 합. 주문 생성 시각 기준. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다. 판매자·카테고리를 고르면 그 항목이 있는 묶음에서 그 항목의 금액·환불·쿠폰 할인만 센다.",
+      "title": "결제 후 취소, 환불율 (금액)",
+      "description": "금액 기준. 성공 환불액(refund_request SUCCESS 의 refund_amount) ÷ 결제 완료 payment_group 의 payable_amount 합. 주문 생성 시각 기준. 전월 = 선택 구간을 1개월 앞으로 옮긴 같은 길이의 구간. 데이터가 없으면 0 또는 -(분모 0)로 보인다. 판매자, 카테고리를 고르면 그 항목이 있는 묶음에서 그 항목의 금액, 환불, 쿠폰 할인만 센다.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "pg-commercecore"
@@ -3304,7 +3304,7 @@
     },
     {
       "type": "stat",
-      "title": "지금 결과 불명인 결제·환불",
+      "title": "지금 결과 불명인 결제, 환불",
       "description": "시간 선택과 무관한 현재 값. payment.status=UNKNOWN, refund.status=UNKNOWN 건수. 0이 아니면 Payment 복구 작업/사람 확인이 필요하다(알림 PaymentUnresolved 참고).",
       "datasource": {
         "type": "grafana-postgresql-datasource",
