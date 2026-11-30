@@ -83,7 +83,7 @@ NOUN_PRICE = {
     '문구 세트': (5900, 19900), '차량용 방향제': (6900, 19900), '화분': (9900, 49000),
 }
 ADJ = ['데일리', '프리미엄', '시그니처', '베이직', '라이트', '오리지널', '에센셜', '스페셜']
-# 판매자 1..29 의 상점 이름(0번은 seller@local.test 의 '테스트 판매자')
+# 판매자 1..29 의 상점 이름. 0번(seller@local.test)은 스킨케어 브랜드 '수분결'의 담당자다(LOCAL_BRAND).
 STORES = ['어반클로젯', '모던무드', '데일리룩', '글로우랩', '스킨노트', '퓨어포뮬러', '한상차림', '팜투테이블', '오늘의간식',
           '리빙하우스', '살림공방', '홈앤코지', '테크스퀘어', '디지털플러스', '가젯샵', '꼬마숲', '베이비노리', '리틀스텝',
           '펫앤라이프', '캠핑나루', '요가하우스', '트래블킷', '문구상회', '그린가든', '포레스트몰', '블루마켓', '하루상점',
@@ -114,7 +114,7 @@ AD_MEMBER_SHARE = 0.55        # 클릭 중 로그인 회원 비율
 
 
 def store_name(seller_no):
-    return '테스트 판매자' if seller_no == 0 else STORES[(seller_no - 1) % len(STORES)]
+    return LOCAL_BRAND if seller_no == 0 else STORES[(seller_no - 1) % len(STORES)]
 
 # 가격대: (하한, 상한, 상품 비중, 반올림 단위)
 BANDS = [(3900, 9900, 0.30, 100), (12000, 49000, 0.40, 1000), (52000, 98000, 0.20, 1000), (109000, 399000, 0.10, 1000)]
@@ -131,7 +131,11 @@ POSITION_FACTOR = [1.0, 0.8, 0.65, 0.55, 0.47, 0.41, 0.36, 0.32, 0.29, 0.26, 0.2
 DEFAULT_MEMBERS = 200_000
 N_SELLERS = 30                               # 0번이 seller@local.test
 N_PRODUCTS = 600
-LOCAL_SELLER_PRODUCTS = 72
+# seller@local.test 페르소나: 스킨케어 브랜드 '수분결' 담당자. 뷰티 상품만 팔고, 기간 동안 라이브를 11번 했다
+# (정기 8번은 약 2주 간격 저녁, 11/21 브랜드 데이 대형 1번, 판매자 콘솔 비교용 최근 2번).
+LOCAL_BRAND = '수분결'
+LOCAL_SELLER_PRODUCTS = 24
+LOCAL_SELLER_REGULAR = 8
 ORDER_SHEET_TTL = 10 * MIN                   # commerce.order.expiration.duration PT10M
 PROCESSING_TTL = 600 * SEC                   # PaymentGroup.beginProcessing +600s
 ATTRIBUTION_WINDOW = 24 * HOUR               # live.analytics.attribution-window PT24H
@@ -167,7 +171,7 @@ HOUR_WEIGHTS = [1, .6, .3, .2, .2, .3, .6, 1, 1.5, 2, 2.2, 2.4, 2.8, 2.4, 2.2, 2
 SLOTS = [(11, 1.0, 0.75, 0.85), (14, 0.8, 0.70, 0.90), (17, 0.9, 0.90, 0.95), (20, 1.8, 1.30, 1.20), (21, 1.2, 1.15, 1.12)]
 WEEKDAY_CONVERSION = [0.92, 0.90, 0.97, 1.0, 1.08, 1.15, 1.05]   # 월~일
 NORMAL_VIEWERS, LARGE_VIEWERS = 1300, 70_000  # 기준 시청 세션(200,000 회원 기준)
-LARGE_BROADCASTS = {'2026-08-15': 5, '2026-09-12': 9, '2026-09-26': 0, '2026-10-10': 13, '2026-10-24': 0,
+LARGE_BROADCASTS = {'2026-08-15': 5, '2026-09-12': 9, '2026-09-26': 21, '2026-10-10': 13, '2026-10-24': 25,
                     '2026-11-07': 17, '2026-11-21': 0}   # 날짜 -> 판매자 번호(0 = seller@local.test). 월 1~2회
 LOCAL_SELLER_FIXED_DAYS = ('2026-11-26', '2026-11-28')  # 판매자 콘솔의 "최근 · 직전 방송"이 기간 끝에 있도록
 
@@ -260,9 +264,8 @@ PHOTOS = _photo_index()   # 상품 종류(NOUNS 의 값) → 사진 파일 이�
 
 
 def noun_of(name):
-    """상품명('데일리 캐시미어 니트')에서 상품 종류('캐시미어 니트')를 꺼낸다."""
-    head, _, rest = name.partition(' ')
-    return rest if head in ADJ else name
+    """상품명('데일리 캐시미어 니트', '수분결 데일리 수분 앰플')에서 상품 종류('캐시미어 니트', '수분 앰플')를 꺼낸다."""
+    return next((noun for nouns in NOUNS.values() for noun in nouns if name.endswith(' ' + noun)), name)
 
 
 def photo(noun, n, wide=False):
@@ -508,8 +511,8 @@ class Generator:
     def build_catalog(self):
         rng = self.rng
         self.sellers = [LOCAL_SELLER_ID] + [syn_uuid(2, i + 1) for i in range(1, N_SELLERS)]
-        # 판매자마다 주력 카테고리 2개(80%). seller@local.test 는 4개를 고르게 판다.
-        mains = [['FASHION', 'BEAUTY', 'LIVING', 'FOOD']]
+        # 판매자마다 주력 카테고리 2개(80%). seller@local.test(수분결)는 뷰티만 판다.
+        mains = [['BEAUTY']]
         mains += [[CATEGORIES[i % 7], CATEGORIES[(i * 3 + 2) % 7]] for i in range(1, N_SELLERS)]
         owners = [0] * LOCAL_SELLER_PRODUCTS + [1 + i % (N_SELLERS - 1) for i in range(N_PRODUCTS - LOCAL_SELLER_PRODUCTS)]
         self.products = []
@@ -525,7 +528,7 @@ class Generator:
             noun, price = noun_and_price(category, b, i, at)
             b = band_of(price)
             self.products.append({
-                'id': i + 1, 'name': f'{ADJ[(i * 3) % len(ADJ)]} {noun}', 'noun': noun, 'category': category, 'price': price,
+                'id': i + 1, 'name': f'{LOCAL_BRAND + " " if s == 0 else ""}{ADJ[(i * 3) % len(ADJ)]} {noun}', 'noun': noun, 'category': category, 'price': price,
                 'band': b, 'seller': self.sellers[s], 'seller_no': s,
                 'created_ms': kst_ms(dt.date(2026, 7, 1)) + rng.randrange(0, 24 * DAY),
             })
@@ -604,15 +607,20 @@ class Generator:
             day += dt.timedelta(days=1)
 
         self.broadcasts = []
-        turn = other = 0
+        other = 0
+        # 정기 라이브: 대형·고정 방송 이전 구간을 LOCAL_SELLER_REGULAR 등분한 날 이후 첫 저녁(17시 이후) 방송
+        regular_end = kst_ms(min([dt.date.fromisoformat(d) for d, s in LARGE_BROADCASTS.items() if s == 0]
+                                 + [dt.date.fromisoformat(d) for d in LOCAL_SELLER_FIXED_DAYS] + [self.end_day]))
+        span = max(DAY, regular_end - self.start_ms - 7 * DAY)
+        targets = [self.start_ms + 3 * DAY + span * k // LOCAL_SELLER_REGULAR for k in range(LOCAL_SELLER_REGULAR)]
         for scheduled, slot, seller, large in plan:
             started = scheduled + rng.randrange(0, 180) * SEC
             duration = rng.randrange(90, 101) if large else rng.randrange(60, 91)
             if started + duration * MIN > self.end_ms:
                 continue
-            if seller is None:  # 약 25% 는 seller@local.test, 나머지는 돌아가며 맡는다
-                turn += 1
-                if turn % 9 in (1, 5):
+            if seller is None:  # 정기 라이브 날이 되면 seller@local.test, 나머지는 다른 판매자가 돌아가며 맡는다
+                if targets and scheduled >= targets[0] and slot[0] >= 17 and scheduled < regular_end:
+                    targets.pop(0)
                     seller = 0
                 else:
                     other += 1
@@ -1479,6 +1487,8 @@ class Generator:
     def broadcast_title(self, b):
         name = CATEGORY_KO[self.main_category(b)]
         hero = b['products'][0]['noun']
+        if b['seller_no'] == 0:
+            return f'{LOCAL_BRAND} 브랜드 데이 · {hero} 특가' if b['large'] else f'{LOCAL_BRAND} 라이브 · {hero}'
         if b['large']:
             return f'초대형 {name} 페스타 · {hero} 특가'
         theme = '프리미엄 집중 · ' if b['campaign'] else ''
