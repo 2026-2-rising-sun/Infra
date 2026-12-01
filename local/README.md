@@ -71,7 +71,11 @@ curl -X DELETE localhost:59080/__admin/mappings/<반환된-id>
 
 Backend #400(PG 서킷 브레이커와 2차 PG 라우팅)을 로컬에서 확인하기 위한 별도 WireMock 컨테이너다. `toss-mock`과 같은 이미지(`shoppinglive/toss-mock:3.13.2`, state extension 포함)와 매핑 디렉터리(`local/mocks/toss/`)를 읽기 전용으로 공유하므로 승인·조회·취소·없는 결제 조회(404 `NOT_FOUND_PAYMENT`)·시나리오 키가 모두 동일하게 동작한다. 컨테이너가 분리돼 있어 결제 상태와 런타임 장애 스텁은 서로 섞이지 않는다.
 
-- Payment 설정 키: `payment.pg.mock2.base-url`(`http://localhost:59081`), `payment.pg.mock2.secret-key` (Backend #452에서 추가 예정)
+- Payment 설정 키: `payment.pg.mock2.base-url`, `payment.pg.mock2.secret-key` (Backend #452 / PR #459). `local` 프로필이 `localhost:59081`을 자동으로 호출하지 않으므로, MOCK_2 빈을 활성화하려면 두 값을 **모두** 명시해야 한다(한쪽만 설정하면 기동 실패). WireMock은 `Authorization` 헤더 값을 검증하지 않으므로 토스 Mock과 같은 비어 있지 않은 테스트 키 문자열(예: `local-mock-secret`)을 넣는다.
+  ```sh
+  PAYMENT_PG_MOCK2_BASE_URL=http://localhost:59081
+  PAYMENT_PG_MOCK2_SECRET_KEY=local-mock-secret
+  ```
 - 요청 기록: `curl localhost:59081/__admin/requests` / 초기화: `curl -X DELETE localhost:59081/__admin/requests`
 - 매핑 변경 반영: `docker compose -f local/docker-compose.yml restart toss-mock pg-mock2`
 - 회귀 검사: `TOSS_MOCK_URL=http://127.0.0.1:59081 python3 tests/local/toss-state-smoke.py`
