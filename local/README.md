@@ -1,6 +1,6 @@
 # local
 
-Backend 로컬 미들웨어의 공통 실행 원본이다. PostgreSQL·Redis·Kafka·토픽 선언·CDC·가짜 토스와 테스트용 DB·Redis를 이곳에서 관리한다. Backend 서비스는 호스트에서 직접 실행한다. Backend의 별도 미들웨어 Compose는 제거하며 서비스별 DB 분리는 유지한다([Backend #388](https://github.com/2026-2-rising-sun/Backend/issues/388), [Infra #62](https://github.com/2026-2-rising-sun/Infra/issues/62)).
+Backend 로컬 미들웨어의 공통 실행 원본이다. PostgreSQL·Redis·Kafka·토픽 선언·CDC·가짜 PG(토스·MOCK_2)와 테스트용 DB·Redis를 이곳에서 관리한다. Backend 서비스는 호스트에서 직접 실행한다. Backend의 별도 미들웨어 Compose는 제거하며 서비스별 DB 분리는 유지한다([Backend #388](https://github.com/2026-2-rising-sun/Backend/issues/388), [Infra #62](https://github.com/2026-2-rising-sun/Infra/issues/62)).
 
 다음 명령은 Infra 저장소 루트에서 실행한다. `.env` 복사는 최초 한 번만 수행하고 기존 설정을 덮어쓰지 않는다.
 
@@ -20,7 +20,8 @@ docker compose --env-file local/.env -f local/docker-compose.yml ps
 | Redis | `redis:7-alpine` | 6379 |
 | 회귀 전용 Redis (`tests` 프로필) | `redis:7-alpine` | 56379 (loopback) |
 | Kafka (KRaft, Zookeeper 없음) | `apache/kafka:4.0.0` | 29092 |
-| 가짜 토스페이먼츠 (WireMock) | `shoppinglive/toss-mock:3.13.2` (로컬 빌드) | 59080 |
+| 가짜 토스페이먼츠 (WireMock) | `shoppinglive/toss-mock:3.13.2` (로컬 빌드) | 59080 (loopback) |
+| 가짜 2차 PG MOCK_2 (WireMock) | `shoppinglive/toss-mock:3.13.2` (로컬 빌드, 매핑 공유) | 59081 (loopback) |
 | Elasticsearch + Nori (단일 노드) | `shoppinglive/elasticsearch-nori:8.18.8` (로컬 빌드) | 9200 (loopback) |
 
 Elasticsearch 이미지는 `elasticsearch/Dockerfile`로 공식 8.18.8 이미지에 한국어 분석기 `analysis-nori`를 설치해 만든다. 처음 `up` 할 때 자동으로 빌드한다. 버전은 Backend catalog-service의 Elasticsearch 클라이언트와 맞춘다. 로컬 전용이라 보안을 껐고, 색인 데이터는 `elasticsearch-data` 볼륨에 남는다.
@@ -64,7 +65,34 @@ curl -X POST localhost:59080/__admin/mappings -H 'Content-Type: application/json
 curl -X DELETE localhost:59080/__admin/mappings/<반환된-id>
 ```
 
-확장 호환 버전 사용을 위해 WireMock 3.9.1에서 3.13.2로 올렸다. Dockerfile을 변경한 뒤에는 `docker compose -f local/docker-compose.yml up -d --build toss-mock`으로 이미지를 다시 빌드한다. Mock 회귀 검사는 `python3 tests/local/toss-state-smoke.py`로 실행하며, 다른 주소는 `TOSS_MOCK_URL`로 지정한다.
+확장 호환 버전 사용을 위해 WireMock 3.9.1에서 3.13.2로 올렸다. Dockerfile을 변경한 뒤에는 `docker compose -f local/docker-compose.yml up -d --build toss-mock pg-mock2`으로 이미지를 다시 빌드한다. Mock 회귀 검사는 `python3 tests/local/toss-state-smoke.py`로 실행하며, 다른 주소는 `TOSS_MOCK_URL`로 지정한다.
+
+### 2차 PG MOCK_2 (`pg-mock2`, `localhost:59081`)
+
+Backend #400(PG 서킷 브레이커와 2차 PG 라우팅)을 로컬에서 확인하기 위한 별도 WireMock 컨테이너다. `toss-mock`과 같은 이미지(`shoppinglive/toss-mock:3.13.2`, state extension 포함)와 매핑 디렉터리(`local/mocks/toss/`)를 읽기 전용으로 공유하므로 승인·조회·취소·없는 결제 조회(404 `NOT_FOUND_PAYMENT`)·시나리오 키가 모두 동일하게 동작한다. 컨테이너가 분리돼 있어 결제 상태와 런타임 장애 스텁은 서로 섞이지 않는다.
+
+- Payment 설정 키: `payment.pg.mock2.base-url`(`http://localhost:59081`), `payment.pg.mock2.secret-key` (Backend #452에서 추가 예정)
+- 요청 기록: `curl localhost:59081/__admin/requests` / 초기화: `curl -X DELETE localhost:59081/__admin/requests`
+- 매핑 변경 반영: `docker compose -f local/docker-compose.yml restart toss-mock pg-mock2`
+- 회귀 검사: `TOSS_MOCK_URL=http://127.0.0.1:59081 python3 tests/local/toss-state-smoke.py`
+
+#### 한쪽 PG에만 장애(503) 주입·해제
+
+WireMock admin API에 우선순위 1(`priority: 1`) 스텁을 추가하면 `toss.json`의 모든 매핑(우선순위 3~20)보다 먼저 맞아 `/v1/payments/*` 요청(승인·조회·취소·시험 조회)에만 503을 돌려준다. `/__admin/*` 경로는 영향받지 않는다. 아래 예시는 토스 Mock(`59080`)에만 장애를 주입하고 `pg-mock2`(`59081`)는 정상으로 두는 절차다. MOCK_2에만 주입하려면 포트를 `59081`로 바꾼다. 지연된 오류를 재현하려면 `response`에 `"fixedDelayMilliseconds":12000`을 추가한다.
+
+```sh
+# 1. 토스 Mock(59080)에만 503 장애 주입 (MOCK_2 59081은 영향 없음)
+FAULT_ID=$(curl -sS -X POST http://localhost:59080/__admin/mappings \
+  -H 'Content-Type: application/json' \
+  -d '{"priority":1,"request":{"method":"ANY","urlPathPattern":"/v1/payments/.*"},"response":{"status":503,"headers":{"Content-Type":"application/json"},"jsonBody":{"code":"SERVICE_UNAVAILABLE","message":"fault injected"}}}' \
+  | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
+
+# 2. 주입한 스텁만 삭제해 장애 해제
+curl -sS -X DELETE "http://localhost:59080/__admin/mappings/${FAULT_ID}"
+
+# (선택) 런타임에 추가한 매핑 전체를 파일 매핑(toss.json) 상태로 초기화
+curl -sS -X POST http://localhost:59080/__admin/mappings/reset
+```
 
 ## 확인용 관리 UI (`tools` 프로필)
 
