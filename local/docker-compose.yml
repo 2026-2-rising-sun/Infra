@@ -155,6 +155,22 @@ services:
     volumes:
       - ./mocks/toss:/home/wiremock:ro
 
+  # 2차 PG(MOCK_2) 가짜 서버(WireMock). Backend #400 서킷 브레이커·페일오버 로컬 검증용이다(localhost:59081).
+  # toss-mock과 같은 이미지·매핑(mocks/toss)을 공유하되 별도 컨테이너로 띄워 한쪽에만 장애를 주입한다.
+  pg-mock2:
+    image: shoppinglive/toss-mock:3.13.2
+    build: ./mocks/toss
+    container_name: shoppinglive-pg-mock2
+    restart: unless-stopped
+    environment:
+      WIREMOCK_STATE_EXTENSION_CONTEXT_EXPIRATION_SEC: "3600"
+    # JDK HttpClient의 h2c 업그레이드 요청 본문이 비지 않게 끈다.
+    command: ["--disable-http2-plain"]
+    ports:
+      - "127.0.0.1:${PG_MOCK2_PORT:-59081}:8080"
+    volumes:
+      - ./mocks/toss:/home/wiremock:ro
+
   # Catalog 상품 검색용 Elasticsearch 단일 노드. 이미지에 Nori 한국어 분석기를 넣어 빌드한다(elasticsearch/Dockerfile).
   # 로컬 전용이라 보안(아이디, 비밀번호, TLS)을 끄고 loopback 에만 연다.
   elasticsearch:
