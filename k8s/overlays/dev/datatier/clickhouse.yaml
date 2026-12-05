@@ -1,0 +1,173 @@
+# dev 전용 ClickHouse. 비즈니스 지표용 분석 저장소다 (Backend#465 에픽, I1).
+# Kafka 이벤트를 raw 테이블에 원본 그대로 쌓고(I2), 뷰로 집계해 Grafana 가 읽는다.
+#
+# 다른 datatier 와 달리 데이터를 보존한다(StatefulSet + PVC).
+#   - raw 는 추가만 하는 원본 저장소다. Kafka 가 ephemeral 이라 지워진 raw 를 Kafka 에서 다시 읽어 채울 수 없다.
+#   - kind 기본 StorageClass(standard, local-path)가 노드 디스크에 볼륨을 만든다. 파드 재시작·교체에는 남고,
+#     클러스터를 지우면 같이 사라진다. StatefulSet 을 지워도 PVC 는 남는다(기본 Retain).
+# 단일 노드다. 샤드·복제(Keeper)는 두지 않는다.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: clickhouse
+  labels:
+    app.kubernetes.io/name: clickhouse
+    app.kubernetes.io/part-of: shoppinglive
+type: Opaque
+stringData:
+  # dev 전용 폐기 가능한 자격증명(postgres.yaml 과 같은 규칙). 다른 환경에서는 외부 시크릿 관리로 주입한다.
+  # Grafana 는 이 계정을 쓰지 않는다. 읽기 전용 계정은 I4 에서 따로 만든다.
+  CLICKHOUSE_USER: shoppinglive
+  CLICKHOUSE_PASSWORD: changeme
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clickhouse-config
+  labels:
+    app.kubernetes.io/name: clickhouse
+    app.kubernetes.io/part-of: shoppinglive
+data:
+  # 이미지 기본 설정 위에 덮는다. /etc/clickhouse-server/config.d/ 아래 파일은 이름순으로 병합된다.
+  # subPath 마운트라 이 값을 바꿔도 파드에 반영되지 않는다. 적용 후 `kubectl rollout restart statefulset/clickhouse`.
+  dev.xml: |
+    <clickhouse>
+      <!-- 파일 로그 대신 kubectl logs 로 본다. -->
+      <logger>
+        <level>information</level>
+        <console>1</console>
+        <log remove="1"/>
+        <errorlog remove="1"/>
+      </logger>
+      <!-- 노트북 kind 에서 디스크·백그라운드 쓰기를 줄인다. 초 단위 서버 지표를 계속 쌓는 테이블과
+           콘솔 로그를 다시 테이블로 쌓는 text_log 는 dev 에선 쓰지 않는다. 쿼리 디버깅에 쓰는 query_log 는 남긴다. -->
+      <metric_log remove="1"/>
+      <asynchronous_metric_log remove="1"/>
+      <trace_log remove="1"/>
+      <latency_log remove="1"/>
+      <text_log remove="1"/>
+      <!-- 남기는 로그 테이블 중 26.8 기본값에 TTL 이 없는 것들. 5Gi 볼륨을 raw 와 나눠 쓰므로 7일만 둔다. -->
+      <query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>
+      <query_metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_metric_log>
+      <part_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></part_log>
+      <error_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></error_log>
+      <!-- 기본값 0.9 는 컨테이너 한도와 거의 붙어 큰 머지 때 추적 밖 메모리로 OOMKill 될 수 있다. 여유를 둔다. -->
+      <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>
+    </clickhouse>
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clickhouse
+  labels:
+    app.kubernetes.io/name: clickhouse
+    app.kubernetes.io/part-of: shoppinglive
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: clickhouse
+  ports:
+    # HTTP 인터페이스. Grafana 데이터소스와 curl 확인에 쓴다.
+    - name: http
+      port: 8123
+      targetPort: http
+    # 네이티브 프로토콜. clickhouse-client 가 쓴다.
+    - name: native
+      port: 9000
+      targetPort: native
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: clickhouse
+  labels:
+    app.kubernetes.io/name: clickhouse
+    app.kubernetes.io/part-of: shoppinglive
+spec:
+  serviceName: clickhouse
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clickhouse
+        app.kubernetes.io/part-of: shoppinglive
+    spec:
+      containers:
+        - name: clickhouse
+          # 26.8 은 LTS 다. 마이너는 고정하지 않아 LTS 안의 패치는 다시 받을 때 따라간다.
+          image: clickhouse/clickhouse-server:26.8
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8123
+            - name: native
+              containerPort: 9000
+          env:
+            - name: CLICKHOUSE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: clickhouse
+                  key: CLICKHOUSE_USER
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: clickhouse
+                  key: CLICKHOUSE_PASSWORD
+            # 최초 기동 때 만들 DB. raw·뷰를 모두 여기에 둔다.
+            - name: CLICKHOUSE_DB
+              value: analytics
+            # 위 계정이 SQL 로 사용자·권한을 만들 수 있게 한다. I4 의 Grafana 읽기 전용 계정을 SQL 로 만든다.
+            - name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT
+              value: "1"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/clickhouse
+            - name: config
+              mountPath: /etc/clickhouse-server/config.d/dev.xml
+              subPath: dev.xml
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            # 적재·머지로 바쁠 때 /ping 이 1초를 넘겨 Service 에서 빠졌다 들어오기를 반복하지 않게 한다.
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            # 다른 datatier 와 같은 이유로 넉넉히 둔다. 노드가 바쁠 때 멀쩡한 DB 를 재시작시키지 않는다.
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              # 서버 메모리 상한은 이 한도 × 0.8(위 dev.xml)이다. 적재·머지 여유를 보고 정한 경험값이라 부하를 보며 조정한다.
+              memory: 2Gi
+      volumes:
+        - name: config
+          configMap:
+            name: clickhouse-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: clickhouse
+          app.kubernetes.io/part-of: shoppinglive
+      spec:
+        # storageClassName 을 비워 클러스터 기본 StorageClass 를 쓴다(kind: standard). 크기는 나중에 못 바꾼다(StatefulSet·PVC 재생성 필요).
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
