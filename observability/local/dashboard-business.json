@@ -1,0 +1,58 @@
+{
+  "uid": "business",
+  "title": "07 · 비즈니스 지표",
+  "description": "ClickHouse 분석 저장소(analytics)를 읽는다. 지금은 적재 상태 확인 패널만 있고, 매출·쿠폰·상품군·퍼널 패널은 S3·C3·P3·F2 에서 추가한다.",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "5m",
+  "time": {"from": "now-7d", "to": "now"},
+  "timezone": "browser",
+  "tags": ["shoppinglive", "local", "business"],
+  "panels": [
+    {
+      "id": 1,
+      "title": "토픽별 raw 도착",
+      "description": "기간과 관계없이 지금까지 쌓인 전체 건수다. 중복 전송은 건수에만 포함되고 이벤트 수(근사값)에서는 빠진다.",
+      "type": "table",
+      "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+      "gridPos": {"x": 0, "y": 0, "w": 16, "h": 8},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT topic AS `토픽`, count() AS `건수`, uniq(event_id) AS `이벤트 수(근사)`, max(received_at) AS `마지막 도착` FROM analytics.events_raw GROUP BY topic ORDER BY topic"
+        }
+      ],
+      "fieldConfig": {"defaults": {}, "overrides": []}
+    },
+    {
+      "id": 2,
+      "title": "적재 실패(DLQ)",
+      "description": "선택한 기간에 raw 에 넣지 못한 메시지 수. 사유는 analytics.events_dlq 의 error 컬럼에 있다.",
+      "type": "stat",
+      "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+      "gridPos": {"x": 16, "y": 0, "w": 8, "h": 8},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT count() AS `DLQ` FROM analytics.events_dlq WHERE $__timeFilter(received_at)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
