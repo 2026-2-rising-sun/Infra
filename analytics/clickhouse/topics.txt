@@ -6,3 +6,5 @@
 commerce.payment-group.v1
 # S1 매출: Payment 의 환불 실행 결과(성공·실패·금액 불일치 등)
 payment.refund.results.v1
+# C1 쿠폰: 쿠폰 생성·수정·소진과 회원별 발급
+commerce.coupon-info.v1
