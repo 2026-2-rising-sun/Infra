@@ -1,0 +1,59 @@
+# ClickHouse 적재 (Kafka → raw)
+
+비즈니스 지표용 분석 저장소의 테이블과 Kafka 적재 설정이다. ClickHouse 자체는 [`k8s/overlays/dev/datatier/clickhouse.yaml`](../../k8s/overlays/dev/datatier/clickhouse.yaml)이 띄운다.
+
+## 구성
+
+| 객체 | 개수 | 하는 일 |
+|---|---|---|
+| `analytics.events_raw` | 1 | 원본 메시지를 그대로 추가만 한다. 지우지 않는다 |
+| `analytics.events_dlq` | 1 | raw에 넣지 못한 메시지와 사유. 30일 보관 |
+| `analytics.events_ingest` + `mv_ingest_raw`·`mv_ingest_dlq` | 1 | 모든 토픽이 모이는 경유지(Null). 여기서 raw와 DLQ로 나눈다 |
+| `analytics.kafka_<토픽>` | 토픽마다 | Kafka 소비자. 메시지를 바이트 그대로 읽고 저장하지 않는다. 소비자 그룹은 `clickhouse-analytics.<토픽>` |
+| `analytics.mv_<토픽>` | 토픽마다 | 읽은 묶음을 경유지로 보낸다 |
+
+분류 MV를 토픽마다 두지 않고 경유지 한 곳에 모은 이유: 토픽 쪽 MV가 하나뿐이라 붙이거나 다시 만들 때 "raw로 가는 길만 붙은" 순간이 없다. 그 순간에 읽은 묶음은 DLQ 몫이 사라진 채 오프셋이 커밋된다.
+
+토픽마다 소비자를 따로 두는 이유는 두 가지다.
+- 토픽을 추가해도 다른 토픽의 적재가 멈추지 않는다.
+- 한 토픽에 문제가 생겨도 다른 토픽에 번지지 않는다.
+
+**DLQ로 가는 경우**
+- 메시지가 JSON 객체 하나가 아님(빈 메시지, 깨진 JSON 포함)
+- 봉투의 `eventId`·`eventType`이 비었거나 문자열이 아님
+- `schemaVersion`이 없거나 0
+- `occurredAt`이 없거나 시각으로 읽을 수 없음
+
+## 사용
+
+```sh
+python3 analytics/clickhouse/apply.py            # 실행할 SQL 출력만
+python3 analytics/clickhouse/apply.py --apply    # kind dev 의 clickhouse-0 에 적용
+```
+
+- 모든 문이 `IF NOT EXISTS`라 다시 실행해도 같다.
+- 브로커 기본값은 `kafka-kafka-bootstrap:9092`이며, 다른 주소는 `--broker`로 준다.
+
+**토픽 추가**
+1. [`topics.txt`](topics.txt)에 한 줄을 추가한다.
+2. `--apply`로 다시 적용한다. 새 소비자 그룹은 토픽의 처음부터 읽는다.
+
+## 확인
+
+```sql
+SELECT topic, count() FROM analytics.events_raw GROUP BY topic;           -- 도착 건수
+SELECT topic, error, count() FROM analytics.events_dlq GROUP BY topic, error;
+SELECT table, num_messages_read, last_commit_time, exceptions.text
+FROM system.kafka_consumers;                                              -- 소비자 상태·오류
+```
+
+## 알아 둘 동작
+
+| 동작 | 이유 / 대응 |
+|---|---|
+| raw에 같은 이벤트가 두 번 들어올 수 있다 | Kafka 엔진은 최소 한 번 전달이다. 지표 뷰에서 `event_id`로 중복을 거른다 |
+| ClickHouse 재시작 직후 1분 안팎 적재가 멈춘다 | 이전 소비자의 Kafka 세션(기본 45초)이 끝나야 파티션을 다시 받는다. 쌓인 메시지는 이어서 읽는다 |
+| 템플릿을 바꿔도 이미 만든 객체는 그대로다 | 해당 토픽의 `mv_<토픽>`을 먼저, 그다음 `kafka_<토픽>`을 지우고 다시 적용한다. 읽은 위치는 소비자 그룹에 남아 있어 이어서 읽는다 |
+| `occurredAt`이 1900~2299년 밖이면 그 끝값으로 잘린다 | ClickHouse 시각 타입의 범위다. 지표 뷰에서 기간으로 거른다 |
+| 값이 빈 메시지(톰스톤)는 raw·DLQ 어디에도 남지 않는다 | Kafka 엔진이 건너뛴다. 서비스는 Outbox로 항상 봉투를 채워 보내므로 생기지 않는다 |
+| 목록에서 토픽을 빼도 객체가 남는다 | 실수로 적재가 끊기지 않게 자동으로 지우지 않는다. 필요하면 직접 `DROP`한다 |
