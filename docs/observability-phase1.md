@@ -123,6 +123,7 @@ time() - max(shoppinglive_pending_sample_timestamp_seconds)
 | 03 인프라 | PostgreSQL 연결·commit/rollback·lock wait·deadlock, Kafka lag, Redis 메모리·명령·eviction·연결·키 | exporter 상태와 실제 자원 지표를 함께 확인. 캐시 hit 비율은 앱의 캐시 적용 사실과 별도로 해석 |
 | 04 노드·Pod | 노드 CPU·메모리, Pod CPU·메모리·재시작·OOM·Ready·복제본 | node-exporter는 노드마다 DaemonSet, kubelet/cAdvisor·kube-state-metrics 수집 |
 | 05 구매 업무 | 확정 이벤트·주문·결제/환불·미해결·Outbox·소비·JSON 업무 로그 | 브라우저 동작과 비동기 반영이 어디까지 갔는지 추적 |
+| 07 비즈니스 지표 | ClickHouse `analytics`의 토픽별 raw 도착·DLQ | 분석 저장소 적재 상태. 매출·쿠폰 등 지표 패널은 [ClickHouse 적재](../analytics/clickhouse/README.md#grafana에서-보기)에서 추가 |
 
 Prometheus·Grafana는 로컬에서 한 세트를 공유하며 service/pod/node 라벨로 구분한다. 이번 kind는 control-plane 1개다. 노드 지표는 kind/Docker 가상 환경 기준이고 물리 서버 3개의 성능·장애 격리를 증명하지 않는다.
 
