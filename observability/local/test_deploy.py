@@ -1,9 +1,16 @@
 """Strimzi 전환 후에도 환경별 Kafka exporter 주소를 보존한다."""
+import argparse
+import base64
 import json
 from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).parent))
+import deploy  # noqa: E402
+
 
 class KafkaExporterTest(unittest.TestCase):
     def broker(self, *args):
@@ -19,3 +26,81 @@ class KafkaExporterTest(unittest.TestCase):
 
     def test_explicit_service_override(self):
         self.assertEqual(self.broker("--kafka-service", "custom"), "--kafka.server=custom.shoppinglive-fe-dev-integration.svc.cluster.local:9092")
+
+
+class GrafanaClickHouseTest(unittest.TestCase):
+    def manifest(self, *args):
+        return json.loads(subprocess.check_output([sys.executable, str(Path(__file__).with_name("deploy.py")), *args]))
+
+    def grafana_env(self, manifest):
+        deployment = next(x for x in manifest["items"] if x["kind"] == "Deployment" and x["metadata"]["name"] == "grafana")
+        return {e["name"]: e for e in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
+
+    def test_plugin_is_pinned_and_does_not_block_start(self):
+        # 동기 설치는 grafana.com 에 닿지 못하면 Grafana 가 뜨지 않으므로 백그라운드 설치만 쓴다.
+        env = self.grafana_env(self.manifest())
+        self.assertNotIn("GF_PLUGINS_PREINSTALL_SYNC", env)
+        self.assertRegex(env["GF_PLUGINS_PREINSTALL"]["value"], r"^grafana-clickhouse-datasource@\d+\.\d+\.\d+$")
+
+    def test_password_comes_from_optional_secret(self):
+        # ClickHouse 가 없는 환경에서도 Grafana 가 떠야 하므로 Secret 은 optional 이다.
+        ref = self.grafana_env(self.manifest())["CLICKHOUSE_GRAFANA_PASSWORD"]["valueFrom"]["secretKeyRef"]
+        self.assertEqual((ref["name"], ref["key"], ref["optional"]), ("grafana-clickhouse", "password", True))
+
+    def test_datasource_points_to_app_namespace(self):
+        manifest = self.manifest("--app-namespace", "shoppinglive-dev")
+        config = "\n".join(v for x in manifest["items"] if x["kind"] == "ConfigMap" and x["metadata"]["name"].startswith("grafana-")
+                           for v in x.get("data", {}).values())
+        self.assertIn("host: clickhouse.shoppinglive-dev.svc.cluster.local", config)
+        self.assertIn("password: $CLICKHOUSE_GRAFANA_PASSWORD", config)
+        self.assertIn('"uid": "business"', config)
+
+
+class ClickHouseReaderTest(unittest.TestCase):
+    """kubectl 호출을 기록하는 가짜 run 으로 계정 생성 흐름만 확인한다."""
+
+    def call(self, clickhouse=True, secret=b"", fail=False):
+        calls = []
+
+        def fake(args, *command, data=None, namespace=None):
+            calls.append((command, data))
+            if command[:2] == ("get", "statefulset"):
+                return b"statefulset.apps/clickhouse" if clickhouse else b""
+            if command[:2] == ("get", "secret"):
+                return secret
+            if fail and command[0] == "exec":
+                raise subprocess.CalledProcessError(1, "kubectl", stderr=b"pod not ready")
+            return b""
+
+        args = argparse.Namespace(context="kind-x", namespace="obs", app_namespace="app")
+        with mock.patch.object(deploy, "run", side_effect=fake), mock.patch("builtins.print"):
+            return deploy.clickhouse_reader(args), calls
+
+    def verbs(self, calls):
+        return [command[0] for command, _ in calls]
+
+    def test_no_clickhouse_skips_account(self):
+        password, calls = self.call(clickhouse=False)
+        self.assertIsNone(password)
+        self.assertEqual(self.verbs(calls), ["get"])
+
+    def test_existing_secret_is_reused_and_password_only_on_stdin(self):
+        password, calls = self.call(secret=base64.b64encode(b"abc123"))
+        self.assertEqual(password, "abc123")
+        self.assertNotIn("apply", self.verbs(calls))
+        command, data = next(c for c in calls if c[0][0] == "exec")
+        self.assertIn(b"BY 'abc123'", data)
+        self.assertNotIn("abc123", " ".join(command))
+
+    def test_new_secret_is_created_before_account(self):
+        password, calls = self.call()
+        self.assertRegex(password, r"^[0-9a-f]{48}$")
+        self.assertEqual(self.verbs(calls), ["get", "get", "apply", "wait", "exec"])
+
+    def test_clickhouse_failure_does_not_stop_deploy(self):
+        password, _ = self.call(fail=True)
+        self.assertIsNone(password)
+
+    def test_rejects_password_that_could_break_sql(self):
+        with self.assertRaises(SystemExit):
+            self.call(secret=base64.b64encode(b"a'b"))

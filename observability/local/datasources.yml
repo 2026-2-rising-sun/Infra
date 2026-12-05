@@ -30,6 +30,20 @@ datasources:
         spanEndTimeShift: '1m'
         filterByTraceID: true
         tags: [{key: service.name, value: service}]
+  # 비즈니스 지표용 분석 저장소. 앱 네임스페이스에 ClickHouse 가 있을 때만 연결된다(analytics/clickhouse/README.md).
+  # 계정은 deploy.py --apply 가 만드는 읽기 전용 grafana_reader 이고, 비밀번호는 Secret grafana-clickhouse 에서 환경변수로 받는다.
+  - name: ClickHouse
+    uid: clickhouse
+    type: grafana-clickhouse-datasource
+    jsonData:
+      host: clickhouse.__APP_NAMESPACE__.svc.cluster.local
+      port: 8123
+      protocol: http
+      secure: false
+      username: grafana_reader
+      defaultDatabase: analytics
+    secureJsonData:
+      password: $CLICKHOUSE_GRAFANA_PASSWORD
   # Grafana Alerting 화면에서 현재 울리는 알림과 silence 를 본다. 규칙 자체는 Prometheus 가 평가한다.
   - name: Alertmanager
     uid: alertmanager

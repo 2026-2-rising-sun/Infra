@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """기존 kind에 단일 인스턴스 관측 스택을 생성한다. 기본은 manifest 출력만 한다."""
 import argparse
+import base64
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import subprocess
 
 ROOT = Path(__file__).resolve().parent
+CLICKHOUSE_PLUGIN = 'grafana-clickhouse-datasource@4.23.5'
 
 
 def run(args, *command, data=None, namespace=None):
@@ -88,9 +91,14 @@ def manifest(args, kubelets=(), ca_bundle=""):
     workload('loki','grafana/loki:3.5.3',[3100],['-config.file=/etc/loki/config.yml'],{'loki.yml':'/etc/loki/config.yml'},storage=True,memory='384Mi')
     workload('tempo','grafana/tempo:2.8.2',[3200,4318],['-config.file=/etc/tempo/config.yml'],{'tempo.yml':'/etc/tempo/config.yml'},storage=True,memory='768Mi',env=[dict(name='GOMEMLIMIT',value='600MiB'),dict(name='GOMAXPROCS',value='2')])
     workload('alloy','grafana/alloy:v1.10.2',[12345,4318],['run','--server.http.listen-addr=0.0.0.0:12345','--storage.path=/data','/etc/alloy/config.alloy'],{'alloy.alloy':'/etc/alloy/config.alloy'},storage=True,memory='192Mi')
-    grafana_env = [dict(name='GF_AUTH_ANONYMOUS_ENABLED',value='true'),dict(name='GF_AUTH_ANONYMOUS_ORG_ROLE',value='Viewer'),dict(name='GF_SECURITY_ADMIN_PASSWORD',valueFrom={'secretKeyRef':{'name':'grafana-admin','key':'password'}})]
+    grafana_env = [dict(name='GF_AUTH_ANONYMOUS_ENABLED',value='true'),dict(name='GF_AUTH_ANONYMOUS_ORG_ROLE',value='Viewer'),dict(name='GF_SECURITY_ADMIN_PASSWORD',valueFrom={'secretKeyRef':{'name':'grafana-admin','key':'password'}}),
+                   # ClickHouse 데이터소스 플러그인은 이미지에 없어 grafana.com 에서 받는다. 버전을 고정한다.
+                   # 시작을 막지 않게 백그라운드로 설치한다. 받지 못해도 Grafana 는 뜨고 ClickHouse 패널만 비어 있다.
+                   dict(name='GF_PLUGINS_PREINSTALL',value=CLICKHOUSE_PLUGIN),
+                   # ClickHouse 가 없는 환경에서는 Secret 이 없으므로 optional 로 두고, 데이터소스만 연결 오류로 남긴다.
+                   dict(name='CLICKHOUSE_GRAFANA_PASSWORD',valueFrom={'secretKeyRef':{'name':'grafana-clickhouse','key':'password','optional':True}})]
     dashboards = {str(p.name):'/var/lib/grafana/dashboards/'+p.name for p in ROOT.glob('dashboard-*.json')}
-    workload('grafana','grafana/grafana:12.1.1',[3000],configs={'datasources.yml':'/etc/grafana/provisioning/datasources/local.yml','dashboards.yml':'/etc/grafana/provisioning/dashboards/local.yml',**dashboards},env=grafana_env,storage=True,memory='256Mi')
+    workload('grafana','grafana/grafana:12.1.1',[3000],configs={'datasources.yml':'/etc/grafana/provisioning/datasources/local.yml','dashboards.yml':'/etc/grafana/provisioning/dashboards/local.yml',**dashboards},env=grafana_env,storage=True,memory='384Mi')
     workload('redis-exporter','oliver006/redis_exporter:v1.77.0',[9121],[f'--redis.addr=redis://redis.{args.app_namespace}.svc.cluster.local:6379'],memory='64Mi')
     workload('kafka-exporter','danielqsj/kafka-exporter:v1.9.0',[9308],[f'--kafka.server={args.kafka_service}.{args.app_namespace}.svc.cluster.local:9092','--kafka.version=3.9.0','--topic.filter=.*','--group.filter=.*'],memory='96Mi')
     workload('postgres-exporter','quay.io/prometheuscommunity/postgres-exporter:v0.17.1',[9187],['--extend.query-path=/etc/postgres/queries.yml'], {'postgres-queries.yml':'/etc/postgres/queries.yml'},env=[dict(name='DATA_SOURCE_NAME',valueFrom={'secretKeyRef':{'name':'postgres-exporter','key':'dsn'}})],memory='64Mi')
@@ -113,6 +121,35 @@ def secret_exists(args, name):
 def create_secret(args, name, values):
     obj=dict(apiVersion='v1',kind='Secret',metadata=dict(name=name,namespace=args.namespace),stringData=values)
     run(args,'apply','-f','-',data=json.dumps(obj).encode())
+
+
+def clickhouse_reader(args):
+    """앱 네임스페이스의 ClickHouse 에 Grafana 전용 읽기 계정을 만들고 비밀번호를 돌려준다. 만들지 못하면 None."""
+    if not run(args,'get','statefulset','clickhouse','--ignore-not-found','-o','name',namespace=args.app_namespace):
+        print(f'{args.app_namespace} 에 ClickHouse 가 없어 Grafana 의 ClickHouse 데이터소스는 연결되지 않습니다.')
+        return None
+    # 이미 만든 비밀번호를 다시 쓰고 계정에 매번 맞춘다. ClickHouse 저장소를 새로 만들어도 다시 적용하면 맞는다.
+    existing = run(args,'get','secret','grafana-clickhouse','--ignore-not-found','-o','jsonpath={.data.password}')
+    password = base64.b64decode(existing).decode() if existing else secrets.token_hex(24)
+    # SQL 문자열에 들어가므로 직접 바꾼 값에 따옴표 등이 섞이면 거부한다.
+    if not re.fullmatch(r'[0-9A-Za-z_-]+', password):
+        raise SystemExit('Secret grafana-clickhouse 의 비밀번호는 영문·숫자·_·- 만 쓸 수 있습니다.')
+    if not existing:
+        create_secret(args,'grafana-clickhouse',{'password':password})
+    # SELECT 만 준다. readonly=2 는 쓰기·DDL 을 막고 플러그인이 보내는 쿼리 설정 변경은 허용한다. 비밀번호는 표준 입력으로만 넘긴다.
+    sql = (f"CREATE USER IF NOT EXISTS grafana_reader IDENTIFIED WITH sha256_password BY '{password}' SETTINGS readonly = 2;\n"
+           f"ALTER USER grafana_reader IDENTIFIED WITH sha256_password BY '{password}' SETTINGS readonly = 2;\n"
+           "GRANT SELECT ON analytics.* TO grafana_reader;\n")
+    # ClickHouse 가 아직 준비되지 않았어도 나머지 관측 스택은 배포한다. 다음 실행 때 같은 비밀번호로 다시 맞춘다.
+    try:
+        run(args,'wait','--for=condition=Ready','pod/clickhouse-0','--timeout=120s',namespace=args.app_namespace)
+        run(args,'exec','-i','clickhouse-0','--','sh','-c',
+            'exec clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery',
+            data=sql.encode(),namespace=args.app_namespace)
+    except subprocess.CalledProcessError as error:
+        print('ClickHouse 읽기 계정을 만들지 못했습니다. 다시 실행하면 재시도합니다: ' + error.stderr.decode().strip())
+        return None
+    return password
 
 
 def main():
@@ -161,6 +198,11 @@ def main():
              f"ALTER ROLE sl_observer PASSWORD '{password}';\nGRANT pg_monitor TO sl_observer;\n")
         run(args,'exec','-i','deployment/postgres','--','sh','-c','psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres',data=sql.encode(),namespace=args.app_namespace)
         create_secret(args,'postgres-exporter',{'dsn':f'postgresql://sl_observer:{password}@postgres.{args.app_namespace}.svc.cluster.local:5432/postgres?sslmode=disable'})
+    password = clickhouse_reader(args)
+    if password:
+        # Secret 은 컨테이너 시작 때만 읽힌다. 비밀번호가 바뀌면 Grafana 가 다시 뜨도록 해시를 붙인다.
+        grafana = next(i for i in resources['items'] if i['kind']=='Deployment' and i['metadata']['name']=='grafana')
+        grafana['spec']['template']['metadata']['annotations']['shoppinglive/clickhouse-secret'] = hashlib.sha256(password.encode()).hexdigest()
     print(run(args,'apply','-f','-',data=json.dumps(resources).encode(),namespace=False).decode())
     # 기존 배포에서 남은 공통 권한도 회수한다. 다른 관측 리소스는 삭제하지 않는다.
     run(args,'delete','clusterrolebinding',args.namespace,'--ignore-not-found')
