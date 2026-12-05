@@ -13,7 +13,7 @@ k8s/
 │   ├── dev/
 │   │   ├── kustomization.yaml    # services + datatier 를 묶는다
 │   │   ├── services/             # base + namePrefix(dev-) + replica/리소스/프로필 patch
-│   │   ├── datatier/             # dev 전용 Postgres/Redis/Kafka/Elasticsearch
+│   │   ├── datatier/             # dev 전용 Postgres/Redis/Kafka/Elasticsearch/ClickHouse
 │   │   ├── scaling/              # KEDA ScaledObject (서비스별 파드 수 상·하한과 스케일링 신호)
 │   │   └── tools/                # Kafka UI, Redis Insight (수동 적용, ArgoCD 동기화 대상 아님)
 │   └── {perf,demo}/kustomization.yaml
@@ -62,7 +62,7 @@ Service·HTTPRoute에는 8080만 연결한다. 필수 JWKS·개인키·호출 �
 
 ## dev 의 미들웨어 (`overlays/dev/datatier/`)
 
-dev 에는 Postgres/Redis 를 네임스페이스 안에 단일 pod 로, Kafka 는 Strimzi CR(Kafka/KafkaNodePool/KafkaTopic)로 띄운다.
+dev 에는 Postgres/Redis 를 네임스페이스 안에 단일 pod 로, ClickHouse 는 단일 StatefulSet 으로, Kafka 는 Strimzi CR(Kafka/KafkaNodePool/KafkaTopic)로 띄운다.
 Strimzi 오퍼레이터가 CR 을 읽어 브로커 파드와 토픽을 만든다(설치는 `platform/kind/install.sh`).
 기존 업무 토픽 4개·추가 업무 토픽 4개·Connect 내부 토픽 3개와 파티션 수를 YAML 로 선언한다. [CDC 적용 순서와 복구 한계](../local/cdc/README.md)를 함께 확인한다. AWS 에서도 같은 CR 을 쓴다.
 
@@ -71,6 +71,7 @@ Strimzi 오퍼레이터가 CR 을 읽어 브로커 파드와 토픽을 만든다
 | Postgres | `postgres:16-alpine` | `postgres:5432` | `emptyDir` |
 | Redis | `redis:7-alpine` | `redis:6379` | 없음 |
 | Kafka (Strimzi, KRaft, 노드 풀 `dual` 1개) | 오퍼레이터 기본 Kafka 이미지 | `kafka-kafka-bootstrap:9092` (별칭 `kafka:9092`) | `ephemeral` |
+| ClickHouse (비즈니스 지표 분석 저장소) | `clickhouse/clickhouse-server:26.8` (LTS) | `clickhouse:8123` (HTTP), `clickhouse:9000` (네이티브) | PVC `data-clickhouse-0` 5Gi |
 
 - Postgres 는 ConfigMap 으로 붙인 init 스크립트가 서비스별 DB 8개(`member`, `shopping`, `commerce`, `live`, `notification`, `catalog`, `commercecore`, `payment`)를 만든다. 데이터 디렉터리가 비어 있을 때만 실행된다.
 - 자격증명은 `datatier/postgres.yaml` 의 Secret 에 있다. **dev 전용 폐기 가능한 값**이라 레포에 그대로 둔다. 다른 환경에서는 외부 시크릿 관리로 주입한다.
@@ -79,6 +80,12 @@ Strimzi 오퍼레이터가 CR 을 읽어 브로커 파드와 토픽을 만든다
 - Service 이름 `kafka` 는 이전 Deployment 시절 이름을 쓰는 곳(Backend dev 프로필 기본값, Kafka UI, 관측 exporter)을 위한 별칭이다. 서비스 Deployment 는 env `SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka-kafka-bootstrap:9092` 로 붙는다.
 - `datatier` 에는 `namePrefix` 를 붙이지 않는다. Backend 의 `dev` 프로필이 Service 이름(`postgres`/`redis`/`kafka`)으로 접속하므로 overlay 의 prefix 규약이 애플리케이션 설정으로 새어 나가지 않게 한다. 계층을 나눈 또 다른 이유는 `services` 의 `kind: Deployment` patch 가 미들웨어 Deployment 까지 잡아 `env[0]` 을 덮어쓰기 때문이다.
 - `perf`/`demo` 는 나중에 다른 방식으로 갈 수 있어 `base` 가 아니라 dev overlay 에만 뒀다.
+- ClickHouse 는 datatier 중 유일하게 데이터를 보존한다. raw 테이블은 원본을 지우지 않고 쌓는 저장소인데 Kafka 가 `ephemeral` 이라 다시 읽어 채울 수 없기 때문이다. 파드 재시작·교체에는 남고 kind 클러스터를 지우면 같이 사라진다.
+  - DB `analytics` 를 최초 기동 때 만든다. 계정은 `datatier/clickhouse.yaml` 의 Secret(`shoppinglive` / `changeme`, dev 전용)이며 SQL 로 사용자·권한을 만들 수 있다.
+  - 확인: `kubectl exec -n shoppinglive-dev clickhouse-0 -- clickhouse-client --user shoppinglive --password changeme -q 'SELECT version()'`
+  - 데이터까지 지우려면 StatefulSet 을 지운 뒤 PVC `data-clickhouse-0` 도 지운다. StatefulSet 만 지우면 PVC 가 남아 다음 기동 때 그대로 붙는다.
+  - 클러스터에 기본 StorageClass 가 있어야 한다. 없으면 PVC 가 Pending 이라 파드가 뜨지 않는다.
+  - 설정(ConfigMap `clickhouse-config`)을 바꾸면 `kubectl rollout restart statefulset/clickhouse -n shoppinglive-dev` 로 다시 띄운다. subPath 마운트라 자동 반영되지 않는다.
 
 overlay 의 patch 는 JSON 6902 로 `containers/0` 을 지정한다.
 컨테이너 이름이 서비스마다 달라 strategic merge 로는 한 번에 못 고치기 때문이다.
@@ -142,6 +149,7 @@ NS=shoppinglive-dev
 sh k8s/local/auth-secrets.sh $NS                       # 인증 키·서비스 토큰 (최초 1회)
 kubectl apply -k k8s/overlays/dev                      # 전체 적용 (네임스페이스 포함)
 for d in postgres redis; do kubectl rollout status deploy/$d -n $NS --timeout=10m; done
+kubectl rollout status statefulset/clickhouse -n $NS --timeout=10m
 kubectl wait kafka/kafka -n $NS --for=condition=Ready --timeout=10m   # Strimzi 가 브로커·토픽을 만들 때까지
 
 # 미들웨어 준비 후 서비스만 재시작한다. 라벨(part-of=shoppinglive)은 미들웨어에도 붙어 있어서
@@ -183,6 +191,7 @@ kubectl proxy                            # 대시보드용, 다른 터미널에�
 | Redis Insight | http://localhost:25540 (처음 한 번 Host `redis`, Port `6379` 로 등록) |
 | Postgres | `localhost:25432`, 계정 `shoppinglive` / `changeme` |
 | Redis | `localhost:26379` |
+| ClickHouse | http://localhost:28123/play (HTTP·웹 SQL 콘솔), `localhost:29000` (clickhouse-client), 계정 `shoppinglive` / `changeme` |
 
 - 서비스는 IntelliJ 로컬 실행 포트(8081~8085)와 겹치지 않게 9081~9085 를 쓴다.
 - Postgres/Redis 는 `local/docker-compose.yml` 과 동시에 켜 둘 수 있게 25432/26379 를 쓴다.
