@@ -1,0 +1,32 @@
+-- $topic → events_ingest. apply.py 가 토픽마다 채운다. raw/DLQ 분류는 schema.sql 의 공용 MV 가 한다.
+
+-- 소비자 역할만 한다. 데이터를 저장하지 않고, 읽은 위치(오프셋)는 Kafka 소비자 그룹 $group 에 남는다.
+-- 아래 MV 가 묶음을 raw·DLQ 까지 모두 넣은 뒤에 오프셋을 커밋한다. 넣다가 죽으면 그 묶음을 다시 읽는다(최소 한 번).
+-- RawBLOB: 메시지 하나를 바이트 그대로 한 행으로 읽는다. 빈 메시지·JSON 두 개가 붙은 메시지도 정확히 한 행이 되고,
+-- JSON 검사는 공용 MV 가 한다(JSONAsString 은 빈 메시지를 0행, JSON 두 개를 2행으로 만들어 오프셋과 행이 어긋난다).
+-- stream 모드: 그래도 읽기 오류가 나면 멈추지 않고 _error·_raw_message 를 채워 넘긴다.
+CREATE TABLE IF NOT EXISTS analytics.kafka_$table
+(
+    message String
+)
+ENGINE = Kafka
+SETTINGS
+    kafka_broker_list = '$broker',
+    kafka_topic_list = '$topic',
+    kafka_group_name = '$group',
+    kafka_format = 'RawBLOB',
+    kafka_handle_error_mode = 'stream',
+    kafka_num_consumers = 1;
+
+-- 이 MV 가 생기는 순간 소비가 시작된다. 토픽당 하나뿐이라 붙거나 떨어질 때 반쯤 연결된 상태가 없다.
+CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.mv_$table TO analytics.events_ingest AS
+SELECT
+    now64(3, 'UTC') AS received_at,
+    _topic AS topic,
+    _partition AS partition,
+    _offset AS offset,
+    _key AS kafka_key,
+    _timestamp_ms AS kafka_timestamp,
+    if(length(_error) > 0, _raw_message, message) AS message,
+    _error AS parse_error
+FROM analytics.kafka_$table;

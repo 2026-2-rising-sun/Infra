@@ -1,0 +1,113 @@
+"""토픽 목록 해석과 SQL 생성 규칙을 확인한다. 클러스터에 접속하지 않는다."""
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from unittest import mock
+
+import apply
+
+SCHEMA = (apply.HERE / 'schema.sql').read_text()
+
+
+def normalize(text):
+    return ' '.join(text.split())
+
+
+def view(name):
+    match = re.search(rf'CREATE MATERIALIZED VIEW IF NOT EXISTS analytics\.{name} .*?;\n', SCHEMA, re.S)
+    return match.group(0)
+
+
+def columns(table):
+    body = re.search(rf'CREATE TABLE IF NOT EXISTS analytics\.{table}\n\((.*?)\n\)', SCHEMA, re.S).group(1)
+    return [line.split()[0] for line in body.strip().splitlines()]
+
+
+class ReadTopicsTest(unittest.TestCase):
+    def read(self, text):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'topics.txt'
+            path.write_text(text)
+            return apply.read_topics(path)
+
+    def test_skips_comments_and_blank_lines(self):
+        self.assertEqual(self.read('# 설명\n\ncommerce.payment-group.v1  # 결제\n'), ['commerce.payment-group.v1'])
+
+    def test_rejects_names_that_could_break_sql(self):
+        with self.assertRaises(ValueError):
+            self.read("bad'topic\n")
+
+    def test_rejects_topics_that_map_to_same_table(self):
+        with self.assertRaises(ValueError):
+            self.read('a.b\na_b\n')
+
+    def test_repository_list_is_valid(self):
+        apply.read_topics(apply.HERE / 'topics.txt')
+
+
+class RenderTest(unittest.TestCase):
+    def test_no_topics_creates_only_shared_objects(self):
+        sql = apply.render([], 'kafka:9092')
+        self.assertIn('analytics.events_raw', sql)
+        self.assertIn('analytics.events_dlq', sql)
+        self.assertNotIn('ENGINE = Kafka', sql)
+
+    def test_each_topic_gets_own_consumer_group_and_one_view(self):
+        sql = apply.render(['commerce.payment-group.v1', 'live.broadcast.v1'], 'kafka:9092')
+        for table, topic in [('commerce_payment_group_v1', 'commerce.payment-group.v1'), ('live_broadcast_v1', 'live.broadcast.v1')]:
+            self.assertIn(f"kafka_group_name = 'clickhouse-analytics.{topic}'", sql)
+            # 토픽 쪽 MV 는 하나뿐이고 분류 전 경유지로만 간다. 반쯤 연결된 상태가 생기지 않게 하는 핵심이다.
+            self.assertEqual(sql.count(f'FROM analytics.kafka_{table};'), 1)
+            self.assertIn(f'analytics.mv_{table} TO analytics.events_ingest', sql)
+        self.assertEqual(sql.count("kafka_broker_list = 'kafka:9092'"), 2)
+        self.assertNotIn('$', sql)
+
+    def test_rejects_broker_that_could_break_sql(self):
+        with self.assertRaises(ValueError):
+            apply.render([], "kafka:9092'")
+
+
+class SchemaTest(unittest.TestCase):
+    def test_dlq_condition_is_exact_negation_of_raw_condition(self):
+        raw = view('mv_ingest_raw').split('\nWHERE ', 1)[1].rstrip(';\n')
+        dlq = view('mv_ingest_dlq').split('WHERE NOT (', 1)[1].rsplit(')', 1)[0]
+        self.assertEqual(normalize(raw), normalize(dlq))
+
+    def test_every_raw_condition_has_dlq_reason(self):
+        reasons = normalize(view('mv_ingest_dlq').split('multiIf(', 1)[1].split(') AS error', 1)[0])
+        for check in ["parse_error != ''", "NOT isValidJSON(message)", "JSONExtractString(message, 'eventId') = ''",
+                      "JSONExtractString(message, 'eventType') = ''", "JSONExtractUInt(message, 'schemaVersion') = 0"]:
+            self.assertIn(check, reasons)
+
+    def test_views_fill_every_target_column(self):
+        for name, target in [('mv_ingest_raw', 'events_raw'), ('mv_ingest_dlq', 'events_dlq')]:
+            select = view(name).split('SELECT', 1)[1].split('FROM', 1)[0]
+            produced = [re.split(r'\s+AS\s+', item.strip())[-1] for item in re.split(r',\n    (?=\S)', select.strip())]
+            self.assertEqual(produced, columns(target), name)
+
+
+    def test_aliases_do_not_shadow_ingest_columns(self):
+        # ClickHouse 는 WHERE 에서도 SELECT 별칭을 먼저 찾는다. 경유지 컬럼과 같은 이름의 별칭이 다른 값을 가리키면
+        # WHERE 가 그 별칭을 읽어 분류가 뒤집힌다(실제로 모든 메시지가 DLQ 로 갔던 버그).
+        ingest = set(columns('events_ingest'))
+        for name in ['mv_ingest_raw', 'mv_ingest_dlq']:
+            select = view(name).split('SELECT', 1)[1].split('FROM', 1)[0]
+            for item in re.split(r',\n    (?=\S)', select.strip()):
+                parts = re.split(r'\s+AS\s+', item.strip())
+                if len(parts) == 2 and parts[1] in ingest:
+                    self.assertEqual(parts[0], parts[1], f'{name}: {parts[1]}')
+
+
+class ApplyTest(unittest.TestCase):
+    def test_pipes_sql_to_client_without_password_on_command_line(self):
+        with mock.patch.object(apply.subprocess, 'run') as run:
+            apply.apply('SELECT 1', 'kind-x', 'ns', 'clickhouse-0')
+        argv, kwargs = run.call_args.args[0], run.call_args.kwargs
+        self.assertEqual(argv[:7], ['kubectl', '--context', 'kind-x', '-n', 'ns', 'exec', '-i'])
+        self.assertEqual(kwargs['input'], 'SELECT 1')
+        self.assertNotIn('changeme', ' '.join(argv))
+
+
+if __name__ == '__main__':
+    unittest.main()
