@@ -41,7 +41,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 8,
+        "w": 6,
         "h": 6
       },
       "targets": [
@@ -133,9 +133,9 @@
         "uid": "clickhouse"
       },
       "gridPos": {
-        "x": 8,
+        "x": 6,
         "y": 0,
-        "w": 8,
+        "w": 6,
         "h": 6
       },
       "targets": [
@@ -227,9 +227,9 @@
         "uid": "clickhouse"
       },
       "gridPos": {
-        "x": 16,
+        "x": 12,
         "y": 0,
-        "w": 8,
+        "w": 6,
         "h": 6
       },
       "targets": [
@@ -308,6 +308,100 @@
         {
           "title": "매출 상세",
           "url": "/d/business-sales?${__url_time_range}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "쿠폰 사용률",
+      "description": "선택 기간에 발급된 쿠폰(CouponIssued) 중, 같은 회원이 그 쿠폰으로 결제(PaymentSucceeded의 couponId)한 비율. 발급 뒤 지금까지의 사용을 센다. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT round(100 * countIf(cur AND used) / nullIf(countIf(cur), 0), 1) AS `쿠폰 사용률`, round(100 * countIf(NOT (cur) AND used) / nullIf(countIf(NOT (cur)), 0), 1) AS `직전 기간`, round(`쿠폰 사용률` - `직전 기간`, 1) AS `직전 대비 %p` FROM (SELECT i.cur AS cur, u.used_at >= i.issued_at AS used FROM (SELECT JSONExtractString(message, 'payload', 'couponId') AS coupon, JSONExtractString(message, 'payload', 'memberId') AS member, occurred_at AS issued_at, occurred_at >= $__fromTime AS cur FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.coupon-info.v1' AND event_type = 'CouponIssued' AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)) AS i LEFT JOIN (SELECT JSONExtractString(message, 'payload', 'couponId') AS coupon, JSONExtractString(message, 'payload', 'memberId') AS member, min(occurred_at) AS used_at FROM (SELECT occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded' AND JSONExtractString(message, 'payload', 'couponId') != '' LIMIT 1 BY event_id) GROUP BY coupon, member) AS u ON i.coupon = u.coupon AND i.member = u.member)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      },
+      "links": [
+        {
+          "title": "쿠폰 상세",
+          "url": "/d/business-coupon?${__url_time_range}"
         }
       ]
     },
