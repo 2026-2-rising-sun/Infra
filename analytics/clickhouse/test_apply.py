@@ -8,6 +8,7 @@ from unittest import mock
 import apply
 
 SCHEMA = (apply.HERE / 'schema.sql').read_text()
+VIEWS = (apply.HERE / 'views.sql').read_text()
 
 
 def normalize(text):
@@ -63,6 +64,15 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(sql.count("kafka_broker_list = 'kafka:9092'"), 2)
         self.assertNotIn('$', sql)
 
+    def test_metric_views_come_after_shared_objects(self):
+        sql = apply.render(['commerce.payment-group.v1'], 'kafka:9092')
+        created = re.findall(r'CREATE (?:OR REPLACE VIEW|TABLE IF NOT EXISTS|MATERIALIZED VIEW IF NOT EXISTS) analytics\.(\w+)', sql)
+        self.assertLess(created.index('events_raw'), created.index('v_payments'))
+        # 다른 뷰를 읽는 뷰는 그 뷰 다음에 만든다.
+        self.assertLess(created.index('v_payments'), created.index('v_refunds_by_order'))
+        self.assertLess(created.index('v_payments'), created.index('v_coupon_issues'))
+        self.assertLess(created.index('v_refunds'), created.index('v_sales_daily'))
+
     def test_rejects_broker_that_could_break_sql(self):
         with self.assertRaises(ValueError):
             apply.render([], "kafka:9092'")
@@ -97,6 +107,40 @@ class SchemaTest(unittest.TestCase):
                 parts = re.split(r'\s+AS\s+', item.strip())
                 if len(parts) == 2 and parts[1] in ingest:
                     self.assertEqual(parts[0], parts[1], f'{name}: {parts[1]}')
+
+
+def metric_views():
+    return dict(re.findall(r'CREATE OR REPLACE VIEW analytics\.(\w+) AS\n(.*?);\n', VIEWS, re.S))
+
+
+class MetricViewTest(unittest.TestCase):
+    def test_expected_views_exist(self):
+        self.assertEqual(set(metric_views()), {'v_payments', 'v_refunds', 'v_refunds_by_order', 'v_sales_daily', 'v_coupon_issues', 'v_coupons'})
+
+    def test_raw_events_are_counted_once(self):
+        # Kafka 엔진은 최소 한 번 전달이다. 이벤트 행을 raw 에서 바로 읽는 뷰는 event_id 로 한 번만 센다.
+        # LIMIT 1 BY 는 패널의 기간 조건을 막아 전체 이력을 읽으므로 GROUP BY event_id, occurred_at 을 쓴다.
+        for name in ['v_payments', 'v_refunds', 'v_coupon_issues']:
+            self.assertIn('GROUP BY event_id, occurred_at', metric_views()[name], name)
+        self.assertNotIn('LIMIT 1 BY', ''.join(metric_views().values()))
+
+    def test_coupon_pair_is_one_issue(self):
+        self.assertIn('GROUP BY coupon_id, member_id\n) AS i', metric_views()['v_coupon_issues'])
+
+    def test_member_views_drop_excluded_members(self):
+        for name in ['v_payments', 'v_refunds', 'v_coupon_issues']:
+            self.assertIn('NOT IN (SELECT member_id FROM analytics.excluded_members)', metric_views()[name], name)
+
+    def test_days_are_korean_dates(self):
+        for name in ['v_payments', 'v_refunds', 'v_coupon_issues']:
+            self.assertIn("'Asia/Seoul')", metric_views()[name], name)
+
+    def test_views_are_plain_views_and_rerunnable(self):
+        # 일반 뷰라 늦게 온 기록이 다음 조회에 바로 들어간다. 저장하는 뷰를 만들면 다시 계산 규칙이 따로 필요하다.
+        self.assertNotIn('MATERIALIZED', VIEWS)
+        for line in VIEWS.splitlines():
+            if line.startswith('CREATE '):
+                self.assertTrue(line.startswith(('CREATE OR REPLACE VIEW', 'CREATE TABLE IF NOT EXISTS')), line)
 
 
 class ApplyTest(unittest.TestCase):
