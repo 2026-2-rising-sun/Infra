@@ -124,13 +124,25 @@ class BusinessDashboardTest(unittest.TestCase):
             for t in p.get("targets", []):
                 self.assertEqual(t["datasource"]["uid"], "clickhouse", p["title"])
 
-    def test_metric_queries_drop_duplicate_events(self):
-        # Kafka 엔진은 최소 한 번 전달이라 지표는 event_id 로 한 번만 센다. 적재 상태 패널(도착 건수)은 예외.
+    def test_metric_panels_read_metric_views(self):
+        # 지표 정의는 analytics/clickhouse/views.sql 한 곳에 둔다. 패널이 raw 의 payload 를 직접 읽으면 정의가 갈라진다.
         for p in self.panels():
             for t in p.get("targets", []):
-                sql = t["rawSql"]
-                if "analytics.events_raw" in sql and "payload" in sql:
-                    self.assertIn("LIMIT 1 BY event_id", sql, p["title"])
+                self.assertNotIn("payload", t["rawSql"], p["title"])
+
+    def test_dates_follow_korean_time_and_default_to_seven_days(self):
+        for d in self.dashboards.values():
+            self.assertEqual(d["timezone"], "Asia/Seoul", d["uid"])
+            self.assertEqual(d["time"], {"from": "now-6d/d", "to": "now/d"}, d["uid"])
+
+    def test_empty_values_follow_common_rule(self):
+        # 비율은 분모가 0이면 '-', 합계와 건수는 기간에 기록이 없으면 '데이터 없음'.
+        ratio = {"객단가", "쿠폰 사용률", "할인액 비중"}
+        for p in self.panels():
+            if p["type"] != "stat" or "analytics.v_" not in p["targets"][0]["rawSql"]:
+                continue
+            expected = "-" if p["title"] in ratio else "데이터 없음"
+            self.assertEqual(p["fieldConfig"]["defaults"]["noValue"], expected, p["title"])
 
     def test_titles_have_no_middle_dot(self):
         for d in self.dashboards.values():
