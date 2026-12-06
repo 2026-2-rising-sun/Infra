@@ -1,0 +1,641 @@
+{
+  "uid": "business-coupon",
+  "title": "09 쿠폰 상세",
+  "description": "쿠폰 성과(P0). 발급, 사용, 사용률, 쿠폰 사용 주문 매출과 할인액 비중. 쿠폰이 매출을 만들었다는 인과는 보여 주지 않는다.",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "5m",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "tags": [
+    "shoppinglive",
+    "local",
+    "business"
+  ],
+  "links": [
+    {
+      "title": "비즈니스 지표",
+      "type": "dashboards",
+      "tags": [
+        "business"
+      ],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "읽기 전에",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**이 화면은 쿠폰을 쓴 결제를 셀 뿐, 쿠폰이 매출을 늘렸다는 뜻(인과)이 아니다.** 쿠폰 없이도 샀을 사람이 섞여 있다. 효과를 보려면 비교군(O4)이 필요하다."
+      }
+    },
+    {
+      "id": 2,
+      "title": "발급 수",
+      "description": "선택 기간 쿠폰 발급(CouponIssued) 건수. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 5,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT countIf(cur) AS `발급 수`, countIf(NOT (cur)) AS `직전 기간`, round(100 * (`발급 수` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %` FROM (SELECT JSONExtractString(message, 'payload', 'couponId') AS coupon, JSONExtractString(message, 'payload', 'memberId') AS member, occurred_at AS issued_at, occurred_at >= $__fromTime AS cur FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.coupon-info.v1' AND event_type = 'CouponIssued' AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 3,
+      "title": "쿠폰 사용률",
+      "description": "선택 기간에 발급된 쿠폰(CouponIssued) 중, 같은 회원이 그 쿠폰으로 결제(PaymentSucceeded의 couponId)한 비율. 발급 뒤 지금까지의 사용을 센다. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 5,
+        "y": 3,
+        "w": 5,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT round(100 * countIf(cur AND used) / nullIf(countIf(cur), 0), 1) AS `쿠폰 사용률`, round(100 * countIf(NOT (cur) AND used) / nullIf(countIf(NOT (cur)), 0), 1) AS `직전 기간`, round(`쿠폰 사용률` - `직전 기간`, 1) AS `직전 대비 %p` FROM (SELECT i.cur AS cur, u.used_at >= i.issued_at AS used FROM (SELECT JSONExtractString(message, 'payload', 'couponId') AS coupon, JSONExtractString(message, 'payload', 'memberId') AS member, occurred_at AS issued_at, occurred_at >= $__fromTime AS cur FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.coupon-info.v1' AND event_type = 'CouponIssued' AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)) AS i LEFT JOIN (SELECT JSONExtractString(message, 'payload', 'couponId') AS coupon, JSONExtractString(message, 'payload', 'memberId') AS member, min(occurred_at) AS used_at FROM (SELECT occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded' AND JSONExtractString(message, 'payload', 'couponId') != '' LIMIT 1 BY event_id) GROUP BY coupon, member) AS u ON i.coupon = u.coupon AND i.member = u.member)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 4,
+      "title": "쿠폰 사용 결제",
+      "description": "선택 기간 결제 성공 중 쿠폰(couponId)이 있는 건수. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 10,
+        "y": 3,
+        "w": 4,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT countIf(JSONExtractString(message, 'payload', 'couponId') != '' AND occurred_at >= $__fromTime) AS `쿠폰 사용 결제`, countIf(JSONExtractString(message, 'payload', 'couponId') != '' AND NOT (occurred_at >= $__fromTime)) AS `직전 기간`, round(100 * (`쿠폰 사용 결제` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 5,
+      "title": "쿠폰 사용 주문 매출",
+      "description": "선택 기간 쿠폰이 있는 결제 성공의 금액(paidAmount, 할인 뒤) 합. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 3,
+        "w": 5,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), JSONExtractString(message, 'payload', 'couponId') != '' AND occurred_at >= $__fromTime) AS `쿠폰 사용 주문 매출`, sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), JSONExtractString(message, 'payload', 'couponId') != '' AND NOT (occurred_at >= $__fromTime)) AS `직전 기간`, round(100 * (`쿠폰 사용 주문 매출` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyKRW",
+          "decimals": 1,
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 6,
+      "title": "할인액 비중",
+      "description": "쿠폰 할인액 합 ÷ (쿠폰 사용 주문 매출 + 할인액 합). 쿠폰 결제에서 할인이 차지한 몫. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 19,
+        "y": 3,
+        "w": 5,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT round(100 * sumIf(JSONExtractInt(message, 'payload', 'discountAmount'), JSONExtractString(message, 'payload', 'couponId') != '' AND occurred_at >= $__fromTime) / nullIf(sumIf(JSONExtractInt(message, 'payload', 'paidAmount') + JSONExtractInt(message, 'payload', 'discountAmount'), JSONExtractString(message, 'payload', 'couponId') != '' AND occurred_at >= $__fromTime), 0), 1) AS `할인액 비중`, round(100 * sumIf(JSONExtractInt(message, 'payload', 'discountAmount'), JSONExtractString(message, 'payload', 'couponId') != '' AND NOT (occurred_at >= $__fromTime)) / nullIf(sumIf(JSONExtractInt(message, 'payload', 'paidAmount') + JSONExtractInt(message, 'payload', 'discountAmount'), JSONExtractString(message, 'payload', 'couponId') != '' AND NOT (occurred_at >= $__fromTime)), 0), 1) AS `직전 기간`, round(`할인액 비중` - `직전 기간`, 1) AS `직전 대비 %p` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 7,
+      "title": "일별 발급과 쿠폰 사용 결제",
+      "description": "서울 날짜별 쿠폰 발급 건수와 쿠폰을 쓴 결제 성공 건수. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT time, sum(issued) AS `발급`, sum(used) AS `쿠폰 사용 결제` FROM (SELECT toStartOfDay(occurred_at, 'Asia/Seoul') AS time, 1 AS issued, 0 AS used FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.coupon-info.v1' AND event_type = 'CouponIssued' AND occurred_at >= $__fromTime AND occurred_at < $__toTime LIMIT 1 BY event_id) UNION ALL SELECT toStartOfDay(occurred_at, 'Asia/Seoul') AS time, 0, 1 FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime AND occurred_at < $__toTime LIMIT 1 BY event_id) WHERE JSONExtractString(message, 'payload', 'couponId') != '') GROUP BY time ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "-",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "gray"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "쿠폰별 성과 (금액은 원)",
+      "description": "발급과 발급분 중 사용은 선택 기간에 발급된 쿠폰 기준, 기간 내 쿠폰 결제와 매출, 할인액은 선택 기간에 결제된 것 기준. 쿠폰 이름은 쿠폰 이벤트의 최신 이름. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT if(n.name = '', c.coupon, n.name) AS `쿠폰`, c.issued AS `발급`, c.used AS `발급분 중 사용`, round(100 * c.used / nullIf(c.issued, 0), 1) AS `사용률 %`, p.uses AS `기간 내 쿠폰 결제`, p.sales AS `쿠폰 사용 주문 매출`, p.discount AS `할인액` FROM (SELECT i.coupon AS coupon, count() AS issued, countIf(u.used_at >= i.issued_at) AS used FROM (SELECT JSONExtractString(message, 'payload', 'couponId') AS coupon, JSONExtractString(message, 'payload', 'memberId') AS member, occurred_at AS issued_at FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.coupon-info.v1' AND event_type = 'CouponIssued' AND occurred_at >= $__fromTime AND occurred_at < $__toTime LIMIT 1 BY event_id)) AS i LEFT JOIN (SELECT JSONExtractString(message, 'payload', 'couponId') AS coupon, JSONExtractString(message, 'payload', 'memberId') AS member, min(occurred_at) AS used_at FROM (SELECT occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded' AND JSONExtractString(message, 'payload', 'couponId') != '' LIMIT 1 BY event_id) GROUP BY coupon, member) AS u ON i.coupon = u.coupon AND i.member = u.member GROUP BY coupon) AS c FULL OUTER JOIN (SELECT JSONExtractString(message, 'payload', 'couponId') AS coupon, count() AS uses, sum(JSONExtractInt(message, 'payload', 'paidAmount')) AS sales, sum(JSONExtractInt(message, 'payload', 'discountAmount')) AS discount FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime AND occurred_at < $__toTime LIMIT 1 BY event_id) WHERE JSONExtractString(message, 'payload', 'couponId') != '' GROUP BY coupon) AS p ON c.coupon = p.coupon LEFT JOIN (SELECT JSONExtractString(message, 'payload', 'couponId') AS coupon, argMax(JSONExtractString(message, 'payload', 'name'), occurred_at) AS name FROM analytics.events_raw WHERE topic = 'commerce.coupon-info.v1' AND JSONExtractString(message, 'payload', 'name') != '' GROUP BY coupon) AS n ON n.coupon = if(c.coupon = '', p.coupon, c.coupon) ORDER BY `기간 내 쿠폰 결제` DESC, `발급` DESC LIMIT 50"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "-"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "사용률 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "쿠폰 사용 주문 매출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "할인액"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    }
+  ]
+}
