@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""ClickHouse 분석 스키마(raw·DLQ)와 토픽별 Kafka 적재 객체를 만든다.
+"""ClickHouse 분석 스키마(raw, DLQ), 토픽별 Kafka 적재 객체, 지표 뷰(views.sql)를 만든다.
 
 기본은 실행할 SQL 을 출력만 한다. --apply 를 주면 ClickHouse 파드 안의 clickhouse-client 로 실행한다.
-모든 문이 IF NOT EXISTS 라 다시 실행해도 같다. 토픽을 목록에서 빼도 이미 만든 객체는 지우지 않는다(README 참고).
+테이블은 IF NOT EXISTS, 지표 뷰는 CREATE OR REPLACE 라 다시 실행해도 같다. 토픽을 목록에서 빼도 이미 만든 객체는 지우지 않는다(README 참고).
 """
 import argparse
 from pathlib import Path
@@ -44,6 +44,8 @@ def render(topics, broker):
     for topic in topics:
         parts.append(template.substitute(
             topic=topic, table=table_name(topic), broker=broker, group=f'clickhouse-analytics.{topic}'))
+    # 지표 뷰는 raw 만 읽으므로 토픽 객체와 순서가 상관없다. 뷰는 매번 다시 만들어 정의 변경을 반영한다.
+    parts.append((HERE / 'views.sql').read_text())
     return '\n'.join(parts)
 
 
