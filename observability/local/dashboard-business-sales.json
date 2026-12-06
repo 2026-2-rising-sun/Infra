@@ -7,10 +7,10 @@
   "editable": false,
   "refresh": "5m",
   "time": {
-    "from": "now-7d",
-    "to": "now"
+    "from": "now-6d/d",
+    "to": "now/d"
   },
-  "timezone": "browser",
+  "timezone": "Asia/Seoul",
   "tags": [
     "shoppinglive",
     "local",
@@ -32,7 +32,7 @@
     {
       "id": 1,
       "title": "GMV",
-      "description": "선택 기간 결제 성공(PaymentSucceeded) 금액(paidAmount, 할인 뒤) 합. 한 결제 묶음이 1건. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "description": "선택 기간 결제 성공(PaymentSucceeded) 금액(paidAmount, 할인 뒤) 합. 한 결제 묶음이 1건. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -54,14 +54,14 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "SELECT sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime) AS `GMV`, sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded' AND NOT (occurred_at >= $__fromTime)) AS `직전 기간`, round(100 * (`GMV` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted') AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)"
+          "rawSql": "SELECT if(countIf(cur) = 0, NULL, sumIf(paid, cur)) AS `GMV`, if(countIf(NOT cur) = 0, NULL, sumIf(paid, NOT cur)) AS `직전 기간`, round(100 * (`GMV` - `직전 기간`) / nullIf(abs(`직전 기간`), 0), 1) AS `직전 대비 %` FROM (SELECT occurred_at >= $__fromTime AS cur, paid_amount AS paid, 1 AS ord, 0 AS refunded FROM analytics.v_payments WHERE occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, ($__toTime + toIntervalSecond(1)))) AND occurred_at < ($__toTime + toIntervalSecond(1)) UNION ALL SELECT occurred_at >= $__fromTime, 0, 0, refunded_amount FROM analytics.v_refunds WHERE occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, ($__toTime + toIntervalSecond(1)))) AND occurred_at < ($__toTime + toIntervalSecond(1)))"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyKRW",
           "decimals": 1,
-          "noValue": "-",
+          "noValue": "데이터 없음",
           "color": {
             "mode": "fixed",
             "fixedColor": "text"
@@ -81,6 +81,10 @@
               {
                 "id": "decimals",
                 "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           },
@@ -97,6 +101,22 @@
               {
                 "id": "decimals",
                 "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "데이터 없음"
               }
             ]
           }
@@ -120,7 +140,7 @@
     {
       "id": 2,
       "title": "환불액",
-      "description": "선택 기간에 완료된 환불(RefundCompleted의 refundedAmount) 합. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "description": "선택 기간에 완료된 환불(RefundCompleted의 refundedAmount) 합. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -142,14 +162,14 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "SELECT sumIf(JSONExtractInt(message, 'payload', 'refundedAmount'), event_type = 'RefundCompleted' AND occurred_at >= $__fromTime) AS `환불액`, sumIf(JSONExtractInt(message, 'payload', 'refundedAmount'), event_type = 'RefundCompleted' AND NOT (occurred_at >= $__fromTime)) AS `직전 기간`, round(100 * (`환불액` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted') AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)"
+          "rawSql": "SELECT if(countIf(cur) = 0, NULL, sumIf(refunded, cur)) AS `환불액`, if(countIf(NOT cur) = 0, NULL, sumIf(refunded, NOT cur)) AS `직전 기간`, round(100 * (`환불액` - `직전 기간`) / nullIf(abs(`직전 기간`), 0), 1) AS `직전 대비 %` FROM (SELECT occurred_at >= $__fromTime AS cur, paid_amount AS paid, 1 AS ord, 0 AS refunded FROM analytics.v_payments WHERE occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, ($__toTime + toIntervalSecond(1)))) AND occurred_at < ($__toTime + toIntervalSecond(1)) UNION ALL SELECT occurred_at >= $__fromTime, 0, 0, refunded_amount FROM analytics.v_refunds WHERE occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, ($__toTime + toIntervalSecond(1)))) AND occurred_at < ($__toTime + toIntervalSecond(1)))"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyKRW",
           "decimals": 1,
-          "noValue": "-",
+          "noValue": "데이터 없음",
           "color": {
             "mode": "fixed",
             "fixedColor": "text"
@@ -169,6 +189,10 @@
               {
                 "id": "decimals",
                 "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           },
@@ -185,6 +209,22 @@
               {
                 "id": "decimals",
                 "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "데이터 없음"
               }
             ]
           }
@@ -208,7 +248,7 @@
     {
       "id": 3,
       "title": "순매출",
-      "description": "GMV에서 같은 기간에 완료된 환불(RefundCompleted의 refundedAmount)을 뺀 금액. 환불은 완료 시각의 기간에 잡힌다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "description": "GMV에서 같은 기간에 완료된 환불(RefundCompleted의 refundedAmount)을 뺀 금액. 환불은 완료 시각의 기간에 잡힌다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 날짜 기준은 환불 완료일이다(지난 기간 판매가 이번 기간에 환불되면 이번 기간에서 빠진다). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -230,14 +270,14 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "SELECT (sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime) - sumIf(JSONExtractInt(message, 'payload', 'refundedAmount'), event_type = 'RefundCompleted' AND occurred_at >= $__fromTime)) AS `순매출`, (sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded' AND NOT (occurred_at >= $__fromTime)) - sumIf(JSONExtractInt(message, 'payload', 'refundedAmount'), event_type = 'RefundCompleted' AND NOT (occurred_at >= $__fromTime))) AS `직전 기간`, round(100 * (`순매출` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted') AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)"
+          "rawSql": "SELECT if(countIf(cur) = 0, NULL, sumIf(paid - refunded, cur)) AS `순매출`, if(countIf(NOT cur) = 0, NULL, sumIf(paid - refunded, NOT cur)) AS `직전 기간`, round(100 * (`순매출` - `직전 기간`) / nullIf(abs(`직전 기간`), 0), 1) AS `직전 대비 %` FROM (SELECT occurred_at >= $__fromTime AS cur, paid_amount AS paid, 1 AS ord, 0 AS refunded FROM analytics.v_payments WHERE occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, ($__toTime + toIntervalSecond(1)))) AND occurred_at < ($__toTime + toIntervalSecond(1)) UNION ALL SELECT occurred_at >= $__fromTime, 0, 0, refunded_amount FROM analytics.v_refunds WHERE occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, ($__toTime + toIntervalSecond(1)))) AND occurred_at < ($__toTime + toIntervalSecond(1)))"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyKRW",
           "decimals": 1,
-          "noValue": "-",
+          "noValue": "데이터 없음",
           "color": {
             "mode": "fixed",
             "fixedColor": "text"
@@ -257,6 +297,10 @@
               {
                 "id": "decimals",
                 "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           },
@@ -273,6 +317,22 @@
               {
                 "id": "decimals",
                 "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "데이터 없음"
               }
             ]
           }
@@ -296,7 +356,7 @@
     {
       "id": 4,
       "title": "주문 수",
-      "description": "결제 성공(PaymentSucceeded) 건수. 결제 묶음 하나가 1건. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "description": "결제 성공(PaymentSucceeded) 건수. 결제 묶음 하나가 1건. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -318,14 +378,14 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "SELECT countIf(event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime) AS `주문 수`, countIf(event_type = 'PaymentSucceeded' AND NOT (occurred_at >= $__fromTime)) AS `직전 기간`, round(100 * (`주문 수` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted') AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)"
+          "rawSql": "SELECT if(countIf(cur) = 0, NULL, sumIf(ord, cur)) AS `주문 수`, if(countIf(NOT cur) = 0, NULL, sumIf(ord, NOT cur)) AS `직전 기간`, round(100 * (`주문 수` - `직전 기간`) / nullIf(abs(`직전 기간`), 0), 1) AS `직전 대비 %` FROM (SELECT occurred_at >= $__fromTime AS cur, paid_amount AS paid, 1 AS ord, 0 AS refunded FROM analytics.v_payments WHERE occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, ($__toTime + toIntervalSecond(1)))) AND occurred_at < ($__toTime + toIntervalSecond(1)) UNION ALL SELECT occurred_at >= $__fromTime, 0, 0, refunded_amount FROM analytics.v_refunds WHERE occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, ($__toTime + toIntervalSecond(1)))) AND occurred_at < ($__toTime + toIntervalSecond(1)))"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "suffix: 건",
           "decimals": 0,
-          "noValue": "-",
+          "noValue": "데이터 없음",
           "color": {
             "mode": "fixed",
             "fixedColor": "text"
@@ -345,6 +405,10 @@
               {
                 "id": "decimals",
                 "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           },
@@ -361,6 +425,22 @@
               {
                 "id": "decimals",
                 "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "데이터 없음"
               }
             ]
           }
@@ -384,7 +464,7 @@
     {
       "id": 5,
       "title": "객단가",
-      "description": "GMV ÷ 결제 성공 건수(결제 묶음 수). 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "description": "GMV ÷ 결제 성공 건수(결제 묶음 수). 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -406,7 +486,7 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "SELECT round(sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime) / nullIf(countIf(event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime), 0)) AS `객단가`, round(sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded' AND NOT (occurred_at >= $__fromTime)) / nullIf(countIf(event_type = 'PaymentSucceeded' AND NOT (occurred_at >= $__fromTime)), 0)) AS `직전 기간`, round(100 * (`객단가` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted') AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)"
+          "rawSql": "SELECT round(sumIf(paid, cur) / nullIf(sumIf(ord, cur), 0)) AS `객단가`, round(sumIf(paid, NOT cur) / nullIf(sumIf(ord, NOT cur), 0)) AS `직전 기간`, round(100 * (`객단가` - `직전 기간`) / nullIf(abs(`직전 기간`), 0), 1) AS `직전 대비 %` FROM (SELECT occurred_at >= $__fromTime AS cur, paid_amount AS paid, 1 AS ord, 0 AS refunded FROM analytics.v_payments WHERE occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, ($__toTime + toIntervalSecond(1)))) AND occurred_at < ($__toTime + toIntervalSecond(1)) UNION ALL SELECT occurred_at >= $__fromTime, 0, 0, refunded_amount FROM analytics.v_refunds WHERE occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, ($__toTime + toIntervalSecond(1)))) AND occurred_at < ($__toTime + toIntervalSecond(1)))"
         }
       ],
       "fieldConfig": {
@@ -433,6 +513,10 @@
               {
                 "id": "decimals",
                 "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           },
@@ -449,6 +533,22 @@
               {
                 "id": "decimals",
                 "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           }
@@ -472,7 +572,7 @@
     {
       "id": 6,
       "title": "일별 GMV (이번 기간 vs 직전 기간)",
-      "description": "서울 날짜별 결제 성공 금액. 점선은 직전 같은 길이 기간. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "description": "한국 날짜별 결제 성공 금액. 점선은 직전 같은 길이 기간. 선택 기간이 걸친 한국 날짜 전체를 하루 단위로 보여 준다. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "timeseries",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -494,13 +594,13 @@
           "editorType": "sql",
           "queryType": "timeseries",
           "format": 0,
-          "rawSql": "SELECT toStartOfDay(if(occurred_at >= $__fromTime, occurred_at, occurred_at + toIntervalSecond(dateDiff('second', $__fromTime, $__toTime))), 'Asia/Seoul') AS time, sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), occurred_at >= $__fromTime) AS `이번 기간`, sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), NOT (occurred_at >= $__fromTime)) AS `직전 기간` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id) GROUP BY time ORDER BY time"
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT toDateTime(if(day >= d0, day, day + n), 'Asia/Seoul') AS time, if(countIf(day >= d0) = 0, NULL, sumIf(gmv, day >= d0)) AS `이번 기간`, if(countIf(day < d0) = 0, NULL, sumIf(gmv, day < d0)) AS `직전 기간` FROM analytics.v_sales_daily WHERE day >= d0 - n AND day <= d1 GROUP BY time ORDER BY time"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyKRW",
-          "noValue": "-",
+          "noValue": "데이터 없음",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -549,7 +649,7 @@
     {
       "id": 7,
       "title": "일별 GMV와 환불액",
-      "description": "서울 날짜별 결제 성공 금액과 완료된 환불 금액. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "description": "한국 날짜별 결제 성공 금액과 완료된 환불 금액. 선택 기간이 걸친 한국 날짜 전체를 하루 단위로 보여 준다. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "timeseries",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -571,13 +671,13 @@
           "editorType": "sql",
           "queryType": "timeseries",
           "format": 0,
-          "rawSql": "SELECT toStartOfDay(occurred_at, 'Asia/Seoul') AS time, sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded') AS `GMV`, sumIf(JSONExtractInt(message, 'payload', 'refundedAmount'), event_type = 'RefundCompleted') AS `환불액` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted') AND occurred_at >= $__fromTime AND occurred_at < $__toTime LIMIT 1 BY event_id) GROUP BY time ORDER BY time"
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT toDateTime(day, 'Asia/Seoul') AS time, gmv AS `GMV`, refund AS `환불액` FROM analytics.v_sales_daily WHERE day >= d0 AND day <= d1 ORDER BY time"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyKRW",
-          "noValue": "-",
+          "noValue": "데이터 없음",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -626,7 +726,7 @@
     {
       "id": 8,
       "title": "일별 매출 표 (원)",
-      "description": "서울 날짜별 GMV, 환불액, 순매출, 주문 수, 객단가. 금액은 원 단위. 최근 날짜가 위. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "description": "한국 날짜별 GMV, 환불액, 순매출, 주문 수, 객단가. 금액은 원 단위. 최근 날짜가 위. 선택 기간이 걸친 한국 날짜 전체를 하루 단위로 보여 준다. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "table",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -648,12 +748,12 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "SELECT formatDateTime(occurred_at, '%Y-%m-%d', 'Asia/Seoul') AS `날짜`, sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded') AS `GMV`, sumIf(JSONExtractInt(message, 'payload', 'refundedAmount'), event_type = 'RefundCompleted') AS `환불액`, `GMV` - `환불액` AS `순매출`, countIf(event_type = 'PaymentSucceeded') AS `주문 수`, round(`GMV` / nullIf(`주문 수`, 0)) AS `객단가` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted') AND occurred_at >= $__fromTime AND occurred_at < $__toTime LIMIT 1 BY event_id) GROUP BY `날짜` ORDER BY `날짜` DESC"
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT toString(day) AS `날짜`, gmv AS `GMV`, refund AS `환불액`, net_sales AS `순매출`, orders AS `주문 수`, aov AS `객단가` FROM analytics.v_sales_daily WHERE day >= d0 AND day <= d1 ORDER BY day DESC"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "-"
+          "noValue": "데이터 없음"
         },
         "overrides": [
           {
@@ -695,12 +795,28 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "주문 수"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "객단가"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "locale"
+                "value": "currencyKRW"
+              },
+              {
+                "id": "noValue",
+                "value": "-"
               }
             ]
           }
