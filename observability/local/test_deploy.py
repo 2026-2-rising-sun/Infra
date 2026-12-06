@@ -117,7 +117,7 @@ class BusinessDashboardTest(unittest.TestCase):
         return [p for d in self.dashboards.values() for p in d["panels"]]
 
     def test_overview_and_details_exist(self):
-        self.assertEqual({d["uid"] for d in self.dashboards.values()}, {"business", "business-sales"})
+        self.assertEqual({d["uid"] for d in self.dashboards.values()}, {"business", "business-sales", "business-coupon"})
 
     def test_queries_read_clickhouse_only(self):
         for p in self.panels():
