@@ -144,3 +144,66 @@ SELECT
 FROM analytics.events_raw
 WHERE topic = 'commerce.coupon-info.v1' AND JSONExtractString(message, 'payload', 'name') != ''
 GROUP BY coupon_id;
+
+-- O1 데이터 신선도 --------------------------------------------------------------------------
+
+-- 토픽별 적재 상태. Kafka 위치(오프셋)로 원천 토픽과 분석 저장소를 대조한다.
+-- 파티션마다 받은 가장 작은 위치부터 가장 큰 위치까지가 원천에 있던 메시지다. 그중 raw 와 DLQ 어디에도 없는 위치가 누락이다.
+-- 가장 큰 위치 뒤에 아직 읽지 않은 메시지(소비 지연)는 여기서 보이지 않는다. 그건 마지막 반영 시각과 Kafka 랙 알림으로 본다.
+-- 같은 위치가 두 번 들어온 것(최소 한 번 전달)은 한 번으로 센다.
+-- 최근 29일에 받은 것만 대조한다. DLQ 는 30일 뒤 지워지므로 그보다 긴 구간을 보면 지워진 DLQ 위치가 누락으로 잡힌다.
+-- 토픽을 지우고 다시 만들어 위치가 0 부터 다시 시작하면 옛 raw 와 섞여 숫자가 틀린다. 그때는 raw 도 함께 비운다.
+CREATE OR REPLACE VIEW analytics.v_ingest_status AS
+SELECT
+    topic,
+    sum(span) AS source_messages,
+    sum(stored) AS stored_messages,
+    sum(span - stored) AS missing_messages,
+    sum(dlq) AS dlq_messages,
+    max(last_received_at) AS last_received_at,
+    max(last_occurred_at) AS last_occurred_at
+FROM
+(
+    SELECT
+        topic,
+        partition,
+        max(offset) - min(offset) + 1 AS span,
+        uniqExact(offset) AS stored,
+        uniqExactIf(offset, is_dlq) AS dlq,
+        maxIfOrNull(received_at, NOT is_dlq) AS last_received_at,
+        maxIfOrNull(occurred_at, NOT is_dlq) AS last_occurred_at
+    FROM
+    (
+        SELECT topic, partition, offset, received_at, occurred_at, false AS is_dlq FROM analytics.events_raw
+        WHERE received_at > now64(3, 'UTC') - INTERVAL 29 DAY
+        UNION ALL
+        SELECT topic, partition, offset, received_at, toDateTime64(0, 3, 'UTC'), true FROM analytics.events_dlq
+        WHERE received_at > now64(3, 'UTC') - INTERVAL 29 DAY
+    )
+    GROUP BY topic, partition
+)
+GROUP BY topic;
+
+-- 원천 이벤트와 지표 반영 건수 대조. 한국 날짜(발생 기준)별로 센다.
+-- 원천 이벤트 = raw 의 고유 이벤트 수. 지표 반영 = 지표 뷰가 센 건수.
+-- 차이는 제외 계정이고, 쿠폰 발급은 같은 회원이 같은 쿠폰을 다시 받은 건도 차이에 들어간다(발급은 회원, 쿠폰 한 쌍을 1건으로 센다).
+CREATE OR REPLACE VIEW analytics.v_metric_reconcile AS
+SELECT day, metric, sum(src) AS source_events, sum(used) AS metric_events, source_events - metric_events AS gap
+FROM
+(
+    SELECT toDate(occurred_at, 'Asia/Seoul') AS day,
+           multiIf(event_type = 'PaymentSucceeded', '결제 성공', event_type = 'RefundCompleted', '환불 완료', '쿠폰 발급') AS metric,
+           1 AS src, 0 AS used
+    FROM
+    (
+        SELECT event_id, occurred_at, event_type
+        FROM analytics.events_raw
+        WHERE (topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted'))
+           OR (topic = 'commerce.coupon-info.v1' AND event_type = 'CouponIssued')
+        GROUP BY event_id, occurred_at, event_type
+    )
+    UNION ALL SELECT day, '결제 성공', 0, 1 FROM analytics.v_payments
+    UNION ALL SELECT day, '환불 완료', 0, 1 FROM analytics.v_refunds
+    UNION ALL SELECT day, '쿠폰 발급', 0, 1 FROM analytics.v_coupon_issues
+)
+GROUP BY day, metric;
