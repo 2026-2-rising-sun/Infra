@@ -150,6 +150,33 @@ class BusinessDashboardTest(unittest.TestCase):
             for p in d["panels"]:
                 self.assertNotIn("·", p["title"])
 
+    def test_every_dashboard_shows_data_status(self):
+        # O1: 어느 화면에서든 숫자가 언제까지 반영됐는지, 원천과 건수가 맞는지 본다.
+        for d in self.dashboards.values():
+            sqls = {p["title"]: p["targets"][0]["rawSql"] for p in d["panels"] if p.get("targets")}
+            self.assertIn("max(received_at)", sqls.get("마지막 반영 후", ""), d["uid"])
+            self.assertIn("analytics.v_ingest_status", sqls.get("원천 토픽과 raw 대조 (최근 29일)", ""), d["uid"])
+            self.assertIn("analytics.v_metric_reconcile", sqls.get("원천 이벤트와 지표 반영 대조", ""), d["uid"])
+
+    def test_late_data_turns_card_red(self):
+        cards = [p for p in self.panels() if p["title"] == "마지막 반영 후"]
+        self.assertEqual(len(cards), 3)
+        for p in cards:
+            steps = p["fieldConfig"]["defaults"]["thresholds"]["steps"]
+            self.assertEqual([s["color"] for s in steps], ["green", "yellow", "red"])
+            self.assertEqual([s["value"] for s in steps], [None, 3600, 21600])
+            self.assertEqual(p["options"]["colorMode"], "background")
+
+    def test_panels_do_not_overlap(self):
+        for d in self.dashboards.values():
+            cells = set()
+            for p in d["panels"]:
+                g = p["gridPos"]
+                for x in range(g["x"], g["x"] + g["w"]):
+                    for y in range(g["y"], g["y"] + g["h"]):
+                        self.assertNotIn((x, y), cells, (d["uid"], p["title"]))
+                        cells.add((x, y))
+
     def test_card_links_point_to_existing_dashboards_and_keep_time(self):
         links = [link["url"] for p in self.panels() for link in p.get("links", [])]
         self.assertTrue(links)
