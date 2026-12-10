@@ -184,31 +184,6 @@ FROM
 )
 GROUP BY topic;
 
--- 원천 이벤트와 지표 반영 건수 대조. 한국 날짜(발생 기준)별로 센다.
--- 원천 이벤트 = raw 의 고유 이벤트 수. 지표 반영 = 지표 뷰가 센 건수.
--- 차이는 제외 계정이고, 쿠폰 발급은 같은 회원이 같은 쿠폰을 다시 받은 건도 차이에 들어간다(발급은 회원, 쿠폰 한 쌍을 1건으로 센다).
-CREATE OR REPLACE VIEW analytics.v_metric_reconcile AS
-SELECT day, metric, sum(src) AS source_events, sum(used) AS metric_events, source_events - metric_events AS gap
-FROM
-(
-    SELECT toDate(occurred_at, 'Asia/Seoul') AS day,
-           multiIf(event_type = 'PaymentSucceeded', '결제 성공', event_type = 'RefundCompleted', '환불 완료', topic = 'catalog.behavior.v1', '행동 기록', '쿠폰 발급') AS metric,
-           1 AS src, 0 AS used
-    FROM
-    (
-        SELECT event_id, occurred_at, event_type, topic
-        FROM analytics.events_raw
-        WHERE (topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted'))
-           OR (topic = 'commerce.coupon-info.v1' AND event_type = 'CouponIssued')
-           OR topic = 'catalog.behavior.v1'
-        GROUP BY event_id, occurred_at, event_type, topic
-    )
-    UNION ALL SELECT day, '결제 성공', 0, 1 FROM analytics.v_payments
-    UNION ALL SELECT day, '환불 완료', 0, 1 FROM analytics.v_refunds
-    UNION ALL SELECT day, '쿠폰 발급', 0, 1 FROM analytics.v_coupon_issues
-    UNION ALL SELECT day, '행동 기록', 0, 1 FROM analytics.v_behavior_events
-)
-GROUP BY day, metric;
 
 -- P1 상품 -------------------------------------------------------------------------------------
 
@@ -437,3 +412,32 @@ SELECT
     max(counting) AS counting
 FROM analytics.v_funnel_people
 GROUP BY day;
+
+-- 대조 ----------------------------------------------------------------------------------------
+
+-- 다른 지표 뷰를 모두 읽으므로 파일 맨 끝에 둔다(새 ClickHouse 에 처음 적용할 때 앞에서 만든 뷰만 쓸 수 있다).
+-- 원천 이벤트와 지표 반영 건수 대조. 한국 날짜(발생 기준)별로 센다.
+-- 원천 이벤트 = raw 의 고유 이벤트 수. 지표 반영 = 지표 뷰가 센 건수.
+-- 차이는 제외 계정이고, 쿠폰 발급은 같은 회원이 같은 쿠폰을 다시 받은 건도 차이에 들어간다(발급은 회원, 쿠폰 한 쌍을 1건으로 센다).
+CREATE OR REPLACE VIEW analytics.v_metric_reconcile AS
+SELECT day, metric, sum(src) AS source_events, sum(used) AS metric_events, source_events - metric_events AS gap
+FROM
+(
+    SELECT toDate(occurred_at, 'Asia/Seoul') AS day,
+           multiIf(event_type = 'PaymentSucceeded', '결제 성공', event_type = 'RefundCompleted', '환불 완료', topic = 'catalog.behavior.v1', '행동 기록', '쿠폰 발급') AS metric,
+           1 AS src, 0 AS used
+    FROM
+    (
+        SELECT event_id, occurred_at, event_type, topic
+        FROM analytics.events_raw
+        WHERE (topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted'))
+           OR (topic = 'commerce.coupon-info.v1' AND event_type = 'CouponIssued')
+           OR topic = 'catalog.behavior.v1'
+        GROUP BY event_id, occurred_at, event_type, topic
+    )
+    UNION ALL SELECT day, '결제 성공', 0, 1 FROM analytics.v_payments
+    UNION ALL SELECT day, '환불 완료', 0, 1 FROM analytics.v_refunds
+    UNION ALL SELECT day, '쿠폰 발급', 0, 1 FROM analytics.v_coupon_issues
+    UNION ALL SELECT day, '행동 기록', 0, 1 FROM analytics.v_behavior_events
+)
+GROUP BY day, metric;
