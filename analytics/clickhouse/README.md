@@ -31,7 +31,7 @@ python3 analytics/clickhouse/apply.py            # 실행할 SQL 출력만
 python3 analytics/clickhouse/apply.py --apply    # kind dev 의 clickhouse-0 에 적용
 ```
 
-- 모든 문이 `IF NOT EXISTS`라 다시 실행해도 같다.
+- 테이블은 `IF NOT EXISTS`, 지표 뷰는 `CREATE OR REPLACE`라 다시 실행해도 같다.
 - 브로커 기본값은 `kafka-kafka-bootstrap:9092`이며, 다른 주소는 `--broker`로 준다.
 
 **토픽 추가**
@@ -45,6 +45,45 @@ SELECT topic, count() FROM analytics.events_raw GROUP BY topic;           -- 도
 SELECT topic, error, count() FROM analytics.events_dlq GROUP BY topic, error;
 SELECT table, num_messages_read, last_commit_time, exceptions.text
 FROM system.kafka_consumers;                                              -- 소비자 상태·오류
+```
+
+## 지표 뷰
+
+[`views.sql`](views.sql)은 raw를 읽어 공통 규칙대로 계산하는 뷰다. `apply.py`가 토픽 객체 다음에 만든다. 공통 규칙은 리서치 추천값으로 개발했고 M2 회의(Backend#477)에서 확정한다.
+
+| 뷰 | 한 행 | 태스크 |
+|---|---|---|
+| `v_payments` | 결제 성공 1건(결제 묶음 1개) | S2 |
+| `v_refunds` | 환불 완료 1건. `day`는 환불 완료일 | S2 |
+| `v_refunds_by_order` | `v_refunds`에 결제일(`order_day`)을 붙인 것. 환불률용 | S2 |
+| `v_sales_daily` | 한국 날짜 하루. GMV, 주문 수, 환불액, 순매출, 객단가 | S2 |
+| `v_coupon_issues` | 쿠폰 발급 1건(회원, 쿠폰 쌍)과 사용 여부 | C2 |
+| `v_coupons` | 쿠폰 1개와 최신 이름 | C2 |
+
+**공통 규칙**
+- 날짜(`day`)는 발생 시각을 한국 시간 날짜로 바꾼 값이다. 시각은 UTC로 둔다.
+- 같은 이벤트는 `event_id`로 한 번만 센다. `GROUP BY event_id, occurred_at`으로 묶어 패널의 기간 조건이 raw 정렬 키를 타게 한다(`LIMIT 1 BY`는 조건을 막아 전체 이력을 읽는다).
+- `excluded_members`에 넣은 회원은 뷰에서 빠진다. raw는 그대로 남는다.
+- 일반 VIEW라 저장하지 않고 읽을 때 계산한다. 늦게 온 기록도 다음 조회에 바로 들어가고, raw로 직접 계산한 값과 항상 같다.
+
+**매출 (S2)**
+- GMV = 결제 성공 금액(`paidAmount`, 할인 뒤) 합. 결제 묶음 하나가 1건이다.
+- 순매출 = GMV − 같은 기간에 **완료된** 환불. 지난달 판매가 이번 달에 환불되면 이번 달에서 빠진다.
+- 객단가 = GMV ÷ 주문 수. 주문이 0건이면 NULL(화면에서 `-`).
+- 환불률을 볼 때는 `v_refunds_by_order.order_day`(결제일)로 묶는다.
+- 화면의 '데이터 없음'은 그 기간에 결제와 환불이 하나도 없을 때다. 환불만 있는 기간의 GMV와 주문 수는 0이다.
+
+**쿠폰 (C2)**
+- 발급 1건 = (회원, 쿠폰) 한 쌍. 같은 쌍이 두 번 발급돼도 처음 발급 하나로 센다.
+- 사용 = 같은 회원이 같은 쿠폰으로 처음 결제한 시각이 발급 시각 이후.
+- 사용률 = 기간 안에 발급된 건 중 사용된 비율(발급 코호트). 발급 뒤 지금까지의 사용을 세므로, 최근 발급분은 시간이 지나며 오를 수 있다. 그래서 이번 기간이 직전 기간보다 낮게 나오기 쉽다. 관찰 기간을 고정할지(예: 발급 뒤 7일 안 사용)는 M2에서 정한다.
+- 쿠폰 ID가 없는 결제(Backend#486 이전 형식 포함)는 `coupon_group = '쿠폰 없음'`이다. 할인액이 없는 이전 결제의 `discount_amount`는 NULL(알 수 없음)이다.
+
+**제외 회원 관리**
+
+```sql
+INSERT INTO analytics.excluded_members (member_id, reason) VALUES ('<회원 ID>', '테스트 계정');
+ALTER TABLE analytics.excluded_members DELETE WHERE member_id = '<회원 ID>';
 ```
 
 ## Grafana에서 보기
