@@ -53,7 +53,7 @@ python3 local/cdc/verify-fixtures.py --project kafka-cdc-smoke-my-run \
 
 실제 producer → EventOutbox 직렬화 표본은 `--manifest /path/to/build/cdc-handoff/manifest.json --source-root /path/to/producer-repo`를 추가한다. 도구가 표본 bytes SHA와 현재 producer source SHA를 모두 manifest와 대조하며, 바뀌었으면 새 manifest를 요청하도록 실패한다. 결과에는 manifest SHA·표본/소스 SHA·원본 생성 명령과 그 생성 경로의 대역 범위를 기록한다. 이 검사는 해당 bytes의 실제 PostgreSQL INSERT → Connect → Kafka 전송을 증명하며, 표본 생성 시의 H2/Mockito 대역을 PostgreSQL 업무 트랜잭션이나 실제 앱 발행·소비 증거로 바꾸지 않는다.
 
-확인 항목은 bootstrap 두 번의 멱등성·14개 토픽 설정, Connect config validation/등록, 최초 snapshot과 streaming INSERT, key/봉투 원문/headers, 비대상 7개 토픽·HTTP 테이블 미발행, relay UPDATE/DELETE 미발행, Connect 중단 중 INSERT 후 복구, broker 재시작 후 복구, slot/WAL 진단이다. 비대상 미발행은 후속 Catalog INSERT를 WAL barrier로 삼아 검사한다. 실제 이미지 jar로 `FilterOrderSmoke.java`를 실행해 필수 payload 필드가 없는 비대상 행이 Filter에서 먼저 제거되고 역순이면 EventRouter schema 오류가 나는 것도 확인한다. 비영 종료·timeout·실패를 성공으로 처리하지 않는다.
+확인 항목은 bootstrap 두 번의 멱등성·15개 토픽 설정, Connect config validation/등록, 최초 snapshot과 streaming INSERT, key/봉투 원문/headers, 비대상 7개 토픽·HTTP 테이블 미발행, relay UPDATE/DELETE 미발행, Connect 중단 중 INSERT 후 복구, broker 재시작 후 복구, slot/WAL 진단이다. 비대상 미발행은 후속 Catalog INSERT를 WAL barrier로 삼아 검사한다. 실제 이미지 jar로 `FilterOrderSmoke.java`를 실행해 필수 payload 필드가 없는 비대상 행이 Filter에서 먼저 제거되고 역순이면 EventRouter schema 오류가 나는 것도 확인한다. 비영 종료·timeout·실패를 성공으로 처리하지 않는다.
 
 검증 뒤 컨테이너와 볼륨은 남는다. 확인 후 **본인이 만든 project만** 정리한다. `-v`는 사용하지 않는다.
 
@@ -128,6 +128,27 @@ python3 local/cdc/outbox.py register --name catalog-behavior-outbox --database c
 python3 local/cdc/outbox.py register --name catalog-behavior-outbox --database catalog \
   --role catalog_behavior_cdc --topic catalog.behavior.v1
 ```
+
+### Catalog 행동 로그 (Infra#78)
+
+Backend#479가 Catalog DB에 `event_outbox`(V8)를 만들고 행동 기록을 `catalog.behavior.v1` 토픽 행으로 넣는다. Catalog는 공통 relay를 쓰지 않고, 앱 설정 `shoppinglive.outbox.relay.excluded-topics`에도 이 토픽을 넣어 두었다.
+
+| 순서 | 할 일 |
+|---|---|
+| 1 | 토픽 준비: `catalog.behavior.v1`(6 partitions)이 `topics.tsv`, k8s `kafka.yaml`에 있다. `kafka-init`을 다시 돌리거나 Strimzi가 만든다 |
+| 2 | Catalog Flyway V8 적용 확인(`event_outbox` 존재) |
+| 3 | 위 명령으로 `catalog_behavior_cdc` 역할과 publication 준비(DB `catalog`) |
+| 4 | `--validate-only` 뒤 등록. 상태는 `curl -fsS http://127.0.0.1:18083/connectors/catalog-behavior-outbox/status` |
+
+실제 Catalog V8 DDL로 확인할 때:
+
+```sh
+python3 local/cdc/outbox_smoke.py --project kafka-cdc-smoke-<고유 접미사> \
+  --name catalog-behavior-outbox --role catalog_behavior_cdc --topic catalog.behavior.v1 \
+  --schema <Backend>/services/catalog-service/src/main/resources/db/migration/V8__event_outbox.sql
+```
+
+- 행 보관: CDC는 `published_at`을 채우지 않는다. 중복 제거 기준(`event_id` UNIQUE)을 지키려면 최소 24시간(추천 7일) 보관한다. 자동 삭제는 아직 넣지 않았다. 넣을 때는 slot의 `confirmed_flush_lsn`이 지난 행만 지운다는 근거를 먼저 정한다(위 '감시·보관·장애 복구').
 
 ### 서비스 DB 설정 변경 내역
 
