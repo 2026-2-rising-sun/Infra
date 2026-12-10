@@ -35,8 +35,8 @@ class ConfigurationTest(unittest.TestCase):
             topics[name[1]] = (partitions, replicas, cleanup[1] if cleanup else "delete",
                                retention[1] if retention else "-")
         self.assertEqual(expected, topics)
-        self.assertEqual(14, len(topics))
-        for name in ["live.broadcast.v1", "commerce.payment-group.v1", "commerce.coupon-info.v1", "commerce.sales-info.v1"]:
+        self.assertEqual(15, len(topics))
+        for name in ["live.broadcast.v1", "commerce.payment-group.v1", "commerce.coupon-info.v1", "commerce.sales-info.v1", "catalog.behavior.v1"]:
             self.assertIn(name, topics)
         self.assertNotIn("commerce.coupon.events.v1", topics)
         dlts = {name for name in topics if name.endswith(".dlt")}
