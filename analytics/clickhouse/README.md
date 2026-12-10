@@ -61,6 +61,8 @@ FROM system.kafka_consumers;                                              -- 소
 | `v_coupons` | 쿠폰 1개와 최신 이름 | C2 |
 | `v_ingest_status` | 토픽 1개. Kafka 위치로 센 원천 메시지, 저장, 누락, DLQ, 마지막 도착 | O1 |
 | `v_metric_reconcile` | 한국 날짜와 지표 1쌍. raw 고유 이벤트 수와 지표 뷰가 센 수, 차이 | O1 |
+| `v_products` | 상품 1개의 현재 이름, 카테고리, 판매자, 삭제 여부 | P1 |
+| `v_skus` | SKU 1개의 현재 판매가(`current_price`), 판매 상태 | P1 |
 
 **공통 규칙**
 - 날짜(`day`)는 발생 시각을 한국 시간 날짜로 바꾼 값이다. 시각은 UTC로 둔다.
@@ -124,3 +126,17 @@ python3 observability/local/deploy.py --app-namespace shoppinglive-dev --apply
 | `occurredAt`이 1900~2299년 밖이면 그 끝값으로 잘린다 | ClickHouse 시각 타입의 범위다. 지표 뷰에서 기간으로 거른다 |
 | 값이 빈 메시지(톰스톤)는 raw·DLQ 어디에도 남지 않는다 | Kafka 엔진이 건너뛴다. 서비스는 Outbox로 항상 봉투를 채워 보내므로 생기지 않는다 |
 | 목록에서 토픽을 빼도 객체가 남는다 | 실수로 적재가 끊기지 않게 자동으로 지우지 않는다. 필요하면 직접 `DROP`한다 |
+
+**상품 (P1)**
+- `commerce.catalog.snapshots.v1`의 상품, SKU 스냅샷을 적재한다. 같은 토픽의 60초 재고 스냅샷(`InventorySnapshotChanged`)도 raw에는 쌓이지만 뷰는 쓰지 않는다.
+- 최신은 `metadataVersion`이 가장 큰 스냅샷이다. 계약상 `occurredAt`으로 순서를 정하지 않는다.
+- 지워진 상품도 남긴다(`deleted = 1`). 과거 결제의 카테고리를 찾아야 하기 때문이다. 카테고리가 없으면 '미분류'다.
+- **결제 시점 가격과 현재 가격은 다르다.**
+
+| 가격 | 어디서 | 쓰는 곳 |
+|---|---|---|
+| 결제 시점 가격 | 결제 이벤트 `orders[].amount` ÷ `quantity` | 매출, 상품군 성과(P2, P3). 지난 결제는 늘 이 값 |
+| 현재 판매가 | `v_skus.current_price` | 가격대 필터처럼 "지금" 상품을 볼 때만 |
+
+- 카테고리, 판매자는 현재 값을 쓴다. 상품의 카테고리를 바꾸면 지난 매출도 새 카테고리로 묶인다. 결제 시점 카테고리가 필요해지면 그때 결제 시각 기준으로 스냅샷을 고르는 뷰를 따로 만든다.
+

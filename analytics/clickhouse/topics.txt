@@ -1,3 +1,5 @@
 # ClickHouse raw 로 적재할 Kafka 토픽. 한 줄에 하나, # 뒤는 주석.
 # 줄을 추가하고 `python3 analytics/clickhouse/apply.py --apply` 를 다시 실행하면 그 토픽만 새로 붙는다.
 # 토픽을 붙이는 작업은 각 지표 태스크가 한다: S1 결제·환불, C1 쿠폰, P1 상품, L6 행동 로그.
+# P1 상품: 상품, SKU 스냅샷(카테고리, 판매자, 현재 판매가). 60초 재고 스냅샷도 같은 토픽으로 온다
+commerce.catalog.snapshots.v1
