@@ -13,10 +13,7 @@ from outbox import connector_config, prepare_sql
 from register import request
 from smoke import ROOT, run, until
 
-NAME = "infra-smoke-outbox"
-ROLE = "infra_smoke_cdc"
 DATABASE = "cdc_smoke"  # Core(commercecore)가 아닌 DB
-TARGET = "infra.cdc-smoke.v1"
 OTHER = "infra.cdc-other.v1"
 PASSWORD = "cdc_replication_local"
 
@@ -26,7 +23,13 @@ def main():
     parser.add_argument("--project", required=True)
     parser.add_argument("--connect-url", default="http://127.0.0.1:18083")
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--name", default="infra-smoke-outbox")
+    parser.add_argument("--role", default="infra_smoke_cdc")
+    parser.add_argument("--topic", default="infra.cdc-smoke.v1")
+    parser.add_argument("--schema", type=Path, default=ROOT / "smoke-schema.sql",
+                        help="event_outbox 를 만드는 SQL. 서비스의 실제 Flyway 마이그레이션을 줄 수 있다")
     args = parser.parse_args()
+    NAME, ROLE, TARGET = args.name, args.role, args.topic
     if not args.project.startswith("kafka-cdc-smoke-"):
         parser.error("새 project 이름 kafka-cdc-smoke-<고유 접미사>를 쓴다")
     compose = ["docker", "compose", "-p", args.project, "-f", str(ROOT / "docker-compose.yml")]
@@ -64,7 +67,7 @@ def main():
         payload = json.dumps({"eventId": event_id, "eventType": "InfraOutboxSmoke", "payload": {"label": "한글"}},
                              ensure_ascii=False, separators=(", ", ": "))
         values = ",".join("'" + v.replace("'", "''") + "'" for v in [event_id, "InfraOutboxSmoke", topic, key, payload])
-        sql(f"INSERT INTO public.event_outbox(event_id,event_type,topic,message_key,payload) VALUES ({values});")
+        sql(f"INSERT INTO public.event_outbox(event_id,event_type,topic,message_key,payload,created_at) VALUES ({values},now());")
         if topic == TARGET:
             expected.append((event_id, key, payload))
 
@@ -73,7 +76,7 @@ def main():
     dc("up", "-d", "--build", "--wait", "postgres", "kafka", "connect", timeout=900)
     checked("독립 Compose 스택 시작")
 
-    sql((ROOT / "smoke-schema.sql").read_text())
+    sql(args.schema.read_text())
     sql(prepare_sql(NAME, ROLE), "CDC_DATABASE_PASSWORD=" + PASSWORD)
     publication = sql(f"SHOW wal_level; SELECT puballtables,pubinsert,pubupdate,pubdelete FROM pg_publication WHERE pubname='{NAME.replace('-', '_')}';")
     assert publication.split() == ["logical", "f|t|f|f"], publication
