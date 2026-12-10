@@ -41,7 +41,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**이 화면은 쿠폰을 쓴 결제를 셀 뿐, 쿠폰이 매출을 늘렸다는 뜻(인과)이 아니다.** 쿠폰 없이도 샀을 사람이 섞여 있다. 효과를 보려면 비교군(O4)이 필요하다."
+        "content": "**이 화면은 쿠폰을 쓴 결제를 셀 뿐, 쿠폰이 매출을 늘렸다는 뜻(인과)이 아니다.** 쿠폰 없이도 샀을 사람이 섞여 있다. 효과는 아래 쿠폰 비교군 칸에서 본다(Backend에서 켠 기간만)."
       }
     },
     {
@@ -794,13 +794,456 @@
       }
     },
     {
+      "id": 200,
+      "type": "row",
+      "title": "쿠폰 비교군",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 201,
+      "title": "비교군 읽기 전에",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 6
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**쿠폰 비교군(O4)은 Backend에서 켠 기간만 의미가 있다.** 쿠폰을 받을 수 없게 미리 정한 회원(비교군)과 나머지 회원의 구매율, 객단가를 나란히 본다.\n\n- Backend 기본값은 비율 0(꺼짐)이다. 꺼진 기간에도 이 화면은 해시로 회원을 나누지만 두 그룹 모두 쿠폰을 받았으므로 비교가 아니다. 기간 안에 비교군 회원의 쿠폰 발급이 있으면 판단 칸이 '비교군이 꺼져 있었음'으로 바뀐다. 기간은 Backend에서 켠 날부터 고른다.\n- 위 변수 '비교군 키', '비교군 비율(%)'은 Backend 설정 `COMMERCECORE_COUPON_HOLDOUT_KEY`, `COMMERCECORE_COUPON_HOLDOUT_PERCENT`와 같게 둔다. ClickHouse는 Backend 설정을 모른다.\n- 비교군 모집단이 1,000명보다 적으면 '판단 보류'다(1,000명, 권장 비율 10%는 초안이며 M2에서 정한다).\n- 인과를 보장하지 않는다. 한 사람이 계정을 여러 개 만들 수 있어 사람 단위 무작위 배정이 아니고, 실험 전에 받은 쿠폰은 비교군도 쓸 수 있다."
+      }
+    },
+    {
+      "id": 202,
+      "title": "비교 판단",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 6,
+        "h": 5
+      },
+      "description": "비교군 결과를 읽어도 되는지. 차례대로 확인한다. 1) 기간 안에 비교군 회원의 쿠폰 발급(CouponIssued, 회원과 쿠폰 한 쌍의 첫 발급)이 있으면 '비교군이 꺼져 있었음'(빨강). Backend가 꺼져 있었거나 변수가 Backend 설정과 다르다. 2) 비교군 모집단이 1,000명보다 적으면 '판단 보류'(노랑). 3) 그 밖에는 '비교 가능'(초록). 비교군 = 위 변수 '비교군 키', '비교군 비율(%)'로 계산한 칸 번호(SHA-256(키:회원 ID) 앞 8바이트 % 10000)가 비율 × 100보다 작은 회원(Backend ADR 0484와 같은 계산). 나머지 = 그 밖의 회원. 변수는 Backend 설정과 같아야 한다. 선택 기간이 걸친 한국 날짜 전체로 센다. 모집단 = 기간 안에 로그인 상태의 행동 기록이나 결제 성공이 있는 회원. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT multiIf(hc > 0, concat('비교군이 꺼져 있었음 (비교군 쿠폰 발급 ', toString(hc), '건)'), hp < 1000, concat('판단 보류 (비교군 ', toString(hp), '명, 1,000명 미만)'), '비교 가능') AS `판단` FROM (SELECT sumIf(claims, holdout = 1) AS hc, sumIf(population, holdout = 1) AS hp FROM (SELECT holdout, uniqExactIf(member_id, kind != 'claim') AS population, uniqExactIf(member_id, kind = 'payment') AS buyers, countIf(kind = 'payment') AS payments, sumIf(paid_amount, kind = 'payment') AS revenue, countIf(kind = 'claim') AS claims, if(countIf(kind = 'payment' AND coupon_id != '' AND discount_amount IS NULL) > 0, NULL, sumIf(discount_amount, kind = 'payment' AND coupon_id != '')) AS discount FROM analytics.v_coupon_holdout_activity(key = ${holdout_key:sqlstring}, percent = ${holdout_percent:sqlstring}) WHERE day >= d0 AND day <= d1 GROUP BY holdout))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "regex",
+              "options": {
+                "pattern": "^비교군이 꺼져.*",
+                "result": {
+                  "color": "red",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "type": "regex",
+              "options": {
+                "pattern": "^판단 보류.*",
+                "result": {
+                  "color": "yellow",
+                  "index": 1
+                }
+              }
+            },
+            {
+              "type": "value",
+              "options": {
+                "비교 가능": {
+                  "color": "green",
+                  "index": 2
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "textMode": "value",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 203,
+      "title": "구매율 차이",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 33,
+        "w": 6,
+        "h": 5
+      },
+      "description": "나머지 구매율 − 비교군 구매율(%p). 양수면 쿠폰을 받을 수 있었던 나머지가 더 많이 샀다. 구매율 = 기간 안에 결제 성공이 1건 이상인 회원 ÷ 모집단. 한쪽 모집단이 0이면 -. 비교군 = 위 변수 '비교군 키', '비교군 비율(%)'로 계산한 칸 번호(SHA-256(키:회원 ID) 앞 8바이트 % 10000)가 비율 × 100보다 작은 회원(Backend ADR 0484와 같은 계산). 나머지 = 그 밖의 회원. 변수는 Backend 설정과 같아야 한다. 선택 기간이 걸친 한국 날짜 전체로 센다. 모집단 = 기간 안에 로그인 상태의 행동 기록이나 결제 성공이 있는 회원. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT round(100 * (sumIf(buyers, holdout = 0) / nullIf(sumIf(population, holdout = 0), 0) - sumIf(buyers, holdout = 1) / nullIf(sumIf(population, holdout = 1), 0)), 1) AS `구매율 차이` FROM (SELECT holdout, uniqExactIf(member_id, kind != 'claim') AS population, uniqExactIf(member_id, kind = 'payment') AS buyers, countIf(kind = 'payment') AS payments, sumIf(paid_amount, kind = 'payment') AS revenue, countIf(kind = 'claim') AS claims, if(countIf(kind = 'payment' AND coupon_id != '' AND discount_amount IS NULL) > 0, NULL, sumIf(discount_amount, kind = 'payment' AND coupon_id != '')) AS discount FROM analytics.v_coupon_holdout_activity(key = ${holdout_key:sqlstring}, percent = ${holdout_percent:sqlstring}) WHERE day >= d0 AND day <= d1 GROUP BY holdout)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:%p",
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "textMode": "value",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 204,
+      "title": "객단가 차이",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 33,
+        "w": 6,
+        "h": 5
+      },
+      "description": "나머지 객단가 − 비교군 객단가(원). 객단가 = 기간 안 결제 성공 금액 합 ÷ 결제 성공 건수. 한쪽 결제가 0건이면 -. 비교군 = 위 변수 '비교군 키', '비교군 비율(%)'로 계산한 칸 번호(SHA-256(키:회원 ID) 앞 8바이트 % 10000)가 비율 × 100보다 작은 회원(Backend ADR 0484와 같은 계산). 나머지 = 그 밖의 회원. 변수는 Backend 설정과 같아야 한다. 선택 기간이 걸친 한국 날짜 전체로 센다. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT round(sumIf(revenue, holdout = 0) / nullIf(sumIf(payments, holdout = 0), 0) - sumIf(revenue, holdout = 1) / nullIf(sumIf(payments, holdout = 1), 0)) AS `객단가 차이` FROM (SELECT holdout, uniqExactIf(member_id, kind != 'claim') AS population, uniqExactIf(member_id, kind = 'payment') AS buyers, countIf(kind = 'payment') AS payments, sumIf(paid_amount, kind = 'payment') AS revenue, countIf(kind = 'claim') AS claims, if(countIf(kind = 'payment' AND coupon_id != '' AND discount_amount IS NULL) > 0, NULL, sumIf(discount_amount, kind = 'payment' AND coupon_id != '')) AS discount FROM analytics.v_coupon_holdout_activity(key = ${holdout_key:sqlstring}, percent = ${holdout_percent:sqlstring}) WHERE day >= d0 AND day <= d1 GROUP BY holdout)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyKRW",
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "textMode": "value",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 206,
+      "title": "증분 구매자당 쿠폰 비용",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 33,
+        "w": 6,
+        "h": 5
+      },
+      "description": "증분 구매 회원 = (나머지 구매율 − 비교군 구매율) × 나머지 모집단. 쿠폰이 있어서 더 산 것으로 추정되는 나머지 회원 수다. 증분 구매자당 쿠폰 비용 = 기간 안 나머지 회원의 쿠폰 사용 결제 할인액 합(v_payments discount_amount, 쿠폰 ID가 있는 결제) ÷ 증분 구매 회원. 쿠폰이 없었어도 샀을 사람에게 준 할인까지 포함한 비용이라 쿠폰 1건당 할인액보다 크다. 증분 구매 회원이 0 이하이거나, 판단 칸이 '비교 가능'이 아니면(판단 보류, 비교군이 꺼져 있었음) -. 할인액을 모르는 이전 형식 쿠폰 결제가 섞여도 -. 비교군 = 위 변수 '비교군 키', '비교군 비율(%)'로 계산한 칸 번호(SHA-256(키:회원 ID) 앞 8바이트 % 10000)가 비율 × 100보다 작은 회원(Backend ADR 0484와 같은 계산). 나머지 = 그 밖의 회원. 변수는 Backend 설정과 같아야 한다. 선택 기간이 걸친 한국 날짜 전체로 센다. 모집단 = 기간 안에 로그인 상태의 행동 기록이나 결제 성공이 있는 회원. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT if(hc = 0 AND hp >= 1000 AND inc > 0, round(disc / inc), NULL) AS `증분 구매자당 쿠폰 비용`, round(inc, 1) AS `증분 구매 회원` FROM (SELECT sumIf(claims, holdout = 1) AS hc, sumIf(population, holdout = 1) AS hp, sumIf(population, holdout = 0) AS rp, (sumIf(buyers, holdout = 0) / nullIf(rp, 0) - sumIf(buyers, holdout = 1) / nullIf(hp, 0)) * rp AS inc, anyIf(discount, holdout = 0) AS disc FROM (SELECT holdout, uniqExactIf(member_id, kind != 'claim') AS population, uniqExactIf(member_id, kind = 'payment') AS buyers, countIf(kind = 'payment') AS payments, sumIf(paid_amount, kind = 'payment') AS revenue, countIf(kind = 'claim') AS claims, if(countIf(kind = 'payment' AND coupon_id != '' AND discount_amount IS NULL) > 0, NULL, sumIf(discount_amount, kind = 'payment' AND coupon_id != '')) AS discount FROM analytics.v_coupon_holdout_activity(key = ${holdout_key:sqlstring}, percent = ${holdout_percent:sqlstring}) WHERE day >= d0 AND day <= d1 GROUP BY holdout))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyKRW",
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "증분 구매 회원"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 명"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 205,
+      "title": "비교군과 나머지 (금액은 원)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 24,
+        "h": 5
+      },
+      "description": "그룹별 모집단, 구매 회원(결제 성공 1건 이상), 구매율 = 구매 회원 ÷ 모집단, 결제 건수와 매출(결제 성공 금액 합), 객단가 = 매출 ÷ 결제 건수, 쿠폰 발급(기간 안 첫 발급, 모집단과 관계없이 센다). 비교군의 쿠폰 발급은 켠 기간이면 0이어야 한다. 비교군 = 위 변수 '비교군 키', '비교군 비율(%)'로 계산한 칸 번호(SHA-256(키:회원 ID) 앞 8바이트 % 10000)가 비율 × 100보다 작은 회원(Backend ADR 0484와 같은 계산). 나머지 = 그 밖의 회원. 변수는 Backend 설정과 같아야 한다. 선택 기간이 걸친 한국 날짜 전체로 센다. 모집단 = 기간 안에 로그인 상태의 행동 기록이나 결제 성공이 있는 회원. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT if(g.h = 1, '비교군', '나머지') AS `그룹`, a.population AS `모집단`, a.buyers AS `구매 회원`, round(100 * a.buyers / nullIf(a.population, 0), 1) AS `구매율 %`, a.payments AS `결제 건수`, a.revenue AS `결제 매출`, round(a.revenue / nullIf(a.payments, 0)) AS `객단가`, a.claims AS `쿠폰 발급` FROM (SELECT arrayJoin([1, 0]) AS h) AS g LEFT JOIN (SELECT holdout, uniqExactIf(member_id, kind != 'claim') AS population, uniqExactIf(member_id, kind = 'payment') AS buyers, countIf(kind = 'payment') AS payments, sumIf(paid_amount, kind = 'payment') AS revenue, countIf(kind = 'claim') AS claims, if(countIf(kind = 'payment' AND coupon_id != '' AND discount_amount IS NULL) > 0, NULL, sumIf(discount_amount, kind = 'payment' AND coupon_id != '')) AS discount FROM analytics.v_coupon_holdout_activity(key = ${holdout_key:sqlstring}, percent = ${holdout_percent:sqlstring}) WHERE day >= d0 AND day <= d1 GROUP BY holdout) AS a ON a.holdout = g.h ORDER BY g.h DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "-"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "모집단"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 명"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "구매 회원"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 명"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "구매율 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "결제 건수"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "결제 매출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyKRW"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "객단가"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyKRW"
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "쿠폰 발급"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
       "id": 100,
       "type": "row",
       "title": "데이터 상태",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 43,
         "w": 24,
         "h": 1
       },
@@ -816,7 +1259,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 44,
         "w": 6,
         "h": 6
       },
@@ -884,7 +1327,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 27,
+        "y": 44,
         "w": 18,
         "h": 6
       },
@@ -986,7 +1429,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 33,
+        "y": 50,
         "w": 24,
         "h": 5
       },
@@ -1012,5 +1455,47 @@
         "overrides": []
       }
     }
-  ]
+  ],
+  "templating": {
+    "list": [
+      {
+        "type": "textbox",
+        "name": "holdout_key",
+        "label": "비교군 키",
+        "description": "Backend COMMERCECORE_COUPON_HOLDOUT_KEY 와 같게 둔다.",
+        "query": "coupon-holdout-v1",
+        "hide": 0,
+        "current": {
+          "text": "coupon-holdout-v1",
+          "value": "coupon-holdout-v1"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "coupon-holdout-v1",
+            "value": "coupon-holdout-v1"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "holdout_percent",
+        "label": "비교군 비율(%)",
+        "description": "Backend COMMERCECORE_COUPON_HOLDOUT_PERCENT 와 같게 둔다(0~100 정수). Backend 기본값은 0(꺼짐), 켤 때 권장값은 10.",
+        "query": "10",
+        "hide": 0,
+        "current": {
+          "text": "10",
+          "value": "10"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "10",
+            "value": "10"
+          }
+        ]
+      }
+    ]
+  }
 }

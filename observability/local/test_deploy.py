@@ -138,7 +138,7 @@ class BusinessDashboardTest(unittest.TestCase):
 
     def test_empty_values_follow_common_rule(self):
         # 비율은 분모가 0이면 '-', 합계와 건수는 기간에 기록이 없으면 '데이터 없음'.
-        ratio = {"객단가", "쿠폰 사용률", "할인액 비중", "구매전환율", "결제 성공률", "환불률", "재구매율"}
+        ratio = {"객단가", "쿠폰 사용률", "할인액 비중", "구매전환율", "결제 성공률", "환불률", "재구매율", "구매율 차이", "객단가 차이", "증분 구매자당 쿠폰 비용"}
         for p in self.panels():
             if p["type"] != "stat" or "analytics.v_" not in p["targets"][0]["rawSql"]:
                 continue
@@ -181,6 +181,22 @@ class BusinessDashboardTest(unittest.TestCase):
         self.assertIn("100 * 1.96 * sqrt(", sqls["판정"])
         self.assertIn("cB < cA, 'A 유지'", sqls["판정"])  # 클릭률이 이겨도 구매전환율이 낮으면 B 를 채택하지 않는다
         self.assertEqual(d["templating"]["list"][0]["name"], "experiment")
+
+    def test_coupon_holdout_panels_pass_backend_settings(self):
+        # O4: 비교군 키와 비율은 Backend 설정과 같아야 하므로 화면 변수로 드러내고, 따옴표를 막아 인자 뷰에 넘긴다.
+        d = self.dashboards["dashboard-business-coupon.json"]
+        variables = {v["name"]: v["query"] for v in d["templating"]["list"]}
+        self.assertEqual((variables["holdout_key"], variables["holdout_percent"]), ("coupon-holdout-v1", "10"))
+        panels = {p["title"]: p for p in d["panels"] if 200 <= p["id"] < 300}
+        self.assertIn("Backend에서 켠 기간만 의미가 있다", panels["비교군 읽기 전에"]["options"]["content"])
+        sqls = [p["targets"][0]["rawSql"] for p in panels.values() if p.get("targets")]
+        self.assertEqual(len(sqls), 5)
+        for sql in sqls:
+            self.assertIn("analytics.v_coupon_holdout_activity(key = ${holdout_key:sqlstring}, percent = ${holdout_percent:sqlstring})", sql)
+        judge = panels["비교 판단"]["targets"][0]["rawSql"]
+        self.assertIn("'비교군이 꺼져 있었음", judge)
+        self.assertIn("hp < 1000, concat('판단 보류", judge)
+        self.assertIn("if(hc = 0 AND hp >= 1000 AND inc > 0,", panels["증분 구매자당 쿠폰 비용"]["targets"][0]["rawSql"])
 
     def test_late_data_turns_card_red(self):
         cards = [p for p in self.panels() if p["title"] == "마지막 반영 후"]
