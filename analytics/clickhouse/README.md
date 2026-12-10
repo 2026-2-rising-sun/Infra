@@ -38,6 +38,10 @@ python3 analytics/clickhouse/apply.py --apply    # kind dev 의 clickhouse-0 에
 1. [`topics.txt`](topics.txt)에 한 줄을 추가한다.
 2. `--apply`로 다시 적용한다. 새 소비자 그룹은 토픽의 처음부터 읽는다.
 
+**행동 로그 (L6)**
+- `catalog.behavior.v1`(Catalog `event_outbox` → CDC)을 적재한다. 정제는 `v_behavior_events`가 `event_id`로 한 번만 센다.
+- 화면 조작부터 raw 도착, 중복 1건까지의 로컬 확인은 [`local/cdc/behavior_e2e.py`](../../local/cdc/README.md#행동-로그-도착-확인-l6-infra79)로 한다. 이 스크립트는 같은 `apply.render`로 독립 ClickHouse에 적용한다.
+
 ## 확인
 
 ```sql

@@ -10,3 +10,5 @@ payment.refund.results.v1
 commerce.coupon-info.v1
 # P1 상품: 상품, SKU 스냅샷(카테고리, 판매자, 현재 판매가). 60초 재고 스냅샷도 같은 토픽으로 온다
 commerce.catalog.snapshots.v1
+# L6 행동 로그: 구매자 화면의 방문, 상품 상세, 구매 클릭(Catalog event_outbox → CDC)
+catalog.behavior.v1
