@@ -116,7 +116,7 @@ def metric_views():
 class MetricViewTest(unittest.TestCase):
     def test_expected_views_exist(self):
         self.assertEqual(set(metric_views()), {'v_payments', 'v_refunds', 'v_refunds_by_order', 'v_sales_daily', 'v_coupon_issues', 'v_coupons',
-                                              'v_ingest_status', 'v_metric_reconcile', 'v_products', 'v_skus'})
+                                              'v_ingest_status', 'v_metric_reconcile', 'v_products', 'v_skus', 'v_payment_items'})
 
     def test_raw_events_are_counted_once(self):
         # Kafka 엔진은 최소 한 번 전달이다. 이벤트 행을 raw 에서 바로 읽는 뷰는 event_id 로 한 번만 센다.
@@ -162,6 +162,17 @@ class MetricViewTest(unittest.TestCase):
         # 지금 가격을 지난 결제 금액으로 잘못 쓰지 않게 이름에 드러낸다.
         self.assertIn('AS current_price', metric_views()['v_skus'])
         self.assertNotIn('price', metric_views()['v_products'])
+
+    def test_payment_items_keep_category_total_equal_to_gmv(self):
+        # 줄마다 결제 금액을 비율로 나누고 나머지는 첫 줄에 붙여야 어떤 기준으로 묶어도 GMV 와 같다.
+        view = metric_views()['v_payment_items']
+        self.assertIn('if(line_no = 1, paid_amount - arraySum(shares), 0) AS revenue', view)
+        self.assertIn('LEFT JOIN analytics.v_products', view)  # 상품 정보가 없어도 줄을 버리지 않는다
+        self.assertIn("'알 수 없음'", view)
+        self.assertIn("'미분류'", view)
+        self.assertIn('GROUP BY event_id, occurred_at', view)
+        self.assertIn('NOT IN (SELECT member_id FROM analytics.excluded_members)', view)
+        self.assertNotIn('current_price', view)  # 결제 시점 단가만 쓴다
 
     def test_views_are_plain_views_and_rerunnable(self):
         # 일반 뷰라 늦게 온 기록이 다음 조회에 바로 들어간다. 저장하는 뷰를 만들면 다시 계산 규칙이 따로 필요하다.
