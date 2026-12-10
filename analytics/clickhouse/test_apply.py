@@ -116,7 +116,8 @@ def metric_views():
 class MetricViewTest(unittest.TestCase):
     def test_expected_views_exist(self):
         self.assertEqual(set(metric_views()), {'v_payments', 'v_refunds', 'v_refunds_by_order', 'v_sales_daily', 'v_coupon_issues', 'v_coupons',
-                                              'v_ingest_status', 'v_metric_reconcile', 'v_products', 'v_skus', 'v_payment_items'})
+                                              'v_ingest_status', 'v_metric_reconcile', 'v_products', 'v_skus', 'v_payment_items',
+                                              'v_behavior_events', 'v_visitor_members', 'v_funnel_people', 'v_funnel_daily'})
 
     def test_raw_events_are_counted_once(self):
         # Kafka 엔진은 최소 한 번 전달이다. 이벤트 행을 raw 에서 바로 읽는 뷰는 event_id 로 한 번만 센다.
@@ -173,6 +174,20 @@ class MetricViewTest(unittest.TestCase):
         self.assertIn('GROUP BY event_id, occurred_at', view)
         self.assertIn('NOT IN (SELECT member_id FROM analytics.excluded_members)', view)
         self.assertNotIn('current_price', view)  # 결제 시점 단가만 쓴다
+
+    def test_funnel_counts_people_once_and_attributes_within_24_hours(self):
+        views = metric_views()
+        self.assertIn('GROUP BY event_id, occurred_at', views['v_behavior_events'])
+        self.assertIn('analytics.excluded_members', views['v_behavior_events'])
+        people = views['v_funnel_people']
+        self.assertIn("concat('m:', m.member_id), concat('v:', e.visitor_id)) AS person", people)  # 로그인한 방문자는 회원으로 묶는다
+        self.assertIn('c.occurred_at + toIntervalHour(24)', people)
+        self.assertIn('p.product_id = c.product_id OR p.product_id = 0', people)
+        self.assertIn('toUInt8(visited AND max(', people)  # 닫힌 퍼널
+        self.assertIn("toDate(now(), 'Asia/Seoul') - 1) AS counting", people)  # 오늘과 어제는 집계 중
+        daily = views['v_funnel_daily']
+        self.assertIn('uniqExactIf(person, visited)', daily)
+        self.assertIn('nullIf(visitors, 0)', daily)
 
     def test_views_are_plain_views_and_rerunnable(self):
         # 일반 뷰라 늦게 온 기록이 다음 조회에 바로 들어간다. 저장하는 뷰를 만들면 다시 계산 규칙이 따로 필요하다.
