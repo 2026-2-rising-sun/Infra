@@ -288,7 +288,7 @@ SELECT
     intDiv(l.line_amount, l.quantity) AS unit_price,
     multiIf(l.product_id = 0, '알 수 없음', p.category = '', '미분류', p.category) AS category,
     if(p.name = '', l.product_name, p.name) AS product_name,
-    p.seller_id AS seller_id,
+    if(p.seller_id = '', '알 수 없음', p.seller_id) AS seller_id,
     multiIf(unit_price < 10000, 1, unit_price < 30000, 2, unit_price < 50000, 3, unit_price < 100000, 4, 5) AS price_band_order,
     ['1만 원 미만', '1만~3만 원', '3만~5만 원', '5만~10만 원', '10만 원 이상'][price_band_order] AS price_band
 FROM
