@@ -117,7 +117,7 @@ class BusinessDashboardTest(unittest.TestCase):
         return [p for d in self.dashboards.values() for p in d["panels"]]
 
     def test_overview_and_details_exist(self):
-        self.assertEqual({d["uid"] for d in self.dashboards.values()}, {"business", "business-sales", "business-coupon", "business-products", "business-funnel"})
+        self.assertEqual({d["uid"] for d in self.dashboards.values()}, {"business", "business-sales", "business-coupon", "business-products", "business-funnel", "business-payments", "business-customers"})
 
     def test_queries_read_clickhouse_only(self):
         for p in self.panels():
@@ -137,7 +137,7 @@ class BusinessDashboardTest(unittest.TestCase):
 
     def test_empty_values_follow_common_rule(self):
         # 비율은 분모가 0이면 '-', 합계와 건수는 기간에 기록이 없으면 '데이터 없음'.
-        ratio = {"객단가", "쿠폰 사용률", "할인액 비중", "구매전환율"}
+        ratio = {"객단가", "쿠폰 사용률", "할인액 비중", "구매전환율", "결제 성공률", "환불률", "재구매율"}
         for p in self.panels():
             if p["type"] != "stat" or "analytics.v_" not in p["targets"][0]["rawSql"]:
                 continue
@@ -160,7 +160,7 @@ class BusinessDashboardTest(unittest.TestCase):
 
     def test_late_data_turns_card_red(self):
         cards = [p for p in self.panels() if p["title"] == "마지막 반영 후"]
-        self.assertEqual(len(cards), 5)
+        self.assertEqual(len(cards), 7)
         for p in cards:
             steps = p["fieldConfig"]["defaults"]["thresholds"]["steps"]
             self.assertEqual([s["color"] for s in steps], ["green", "yellow", "red"])
