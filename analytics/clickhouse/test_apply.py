@@ -116,7 +116,7 @@ def metric_views():
 class MetricViewTest(unittest.TestCase):
     def test_expected_views_exist(self):
         self.assertEqual(set(metric_views()), {'v_payments', 'v_refunds', 'v_refunds_by_order', 'v_sales_daily', 'v_coupon_issues', 'v_coupons',
-                                              'v_ingest_status', 'v_metric_reconcile'})
+                                              'v_ingest_status', 'v_metric_reconcile', 'v_products', 'v_skus'})
 
     def test_raw_events_are_counted_once(self):
         # Kafka 엔진은 최소 한 번 전달이다. 이벤트 행을 raw 에서 바로 읽는 뷰는 event_id 로 한 번만 센다.
@@ -148,6 +148,20 @@ class MetricViewTest(unittest.TestCase):
         self.assertIn('GROUP BY event_id, occurred_at', view)
         for name in ['v_payments', 'v_refunds', 'v_coupon_issues']:
             self.assertIn(f'FROM analytics.{name}', view, name)
+
+    def test_product_snapshots_pick_latest_by_metadata_version(self):
+        # 계약상 스냅샷 순서는 metadataVersion 으로 정한다. occurredAt 으로 고르면 늦게 온 옛 스냅샷이 이긴다.
+        for name in ['v_products', 'v_skus']:
+            view = metric_views()[name]
+            self.assertIn("topic = 'commerce.catalog.snapshots.v1'", view, name)
+            self.assertIn('max(version) AS metadata_version', view, name)
+            self.assertNotIn('occurred_at)', view.replace('argMax(occurred_at, version)', ''), name)
+        self.assertIn('commerce.catalog.snapshots.v1', apply.read_topics(apply.HERE / 'topics.txt'))
+
+    def test_current_price_is_named_as_current(self):
+        # 지금 가격을 지난 결제 금액으로 잘못 쓰지 않게 이름에 드러낸다.
+        self.assertIn('AS current_price', metric_views()['v_skus'])
+        self.assertNotIn('price', metric_views()['v_products'])
 
     def test_views_are_plain_views_and_rerunnable(self):
         # 일반 뷰라 늦게 온 기록이 다음 조회에 바로 들어간다. 저장하는 뷰를 만들면 다시 계산 규칙이 따로 필요하다.
