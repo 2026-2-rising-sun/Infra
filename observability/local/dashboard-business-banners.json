@@ -1,0 +1,798 @@
+{
+  "uid": "business-banners",
+  "title": "13 홈 광고 배너",
+  "description": "홈 광고 배너(B5). 브랜드 광고 위치(상단, 하단)와 기획전 카드 페이지별 클릭률, 클릭 후 구매 전환율을 본다.",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "5m",
+  "time": {
+    "from": "now-6d/d",
+    "to": "now/d"
+  },
+  "timezone": "Asia/Seoul",
+  "tags": [
+    "shoppinglive",
+    "local",
+    "business"
+  ],
+  "links": [
+    {
+      "title": "비즈니스 지표",
+      "type": "dashboards",
+      "tags": [
+        "business"
+      ],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "브랜드 광고 위치별 클릭률과 클릭 후 구매 전환율",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "description": "수분결, 코지홈 브랜드 광고가 상단(추천 상품 아래)과 하단(Today's Brand 아래)에 걸렸을 때를 비교한다. 두 배너는 매주 월요일 자리를 맞바꿔 브랜드 차이가 섞이지 않는다. 클릭률 = 클릭 ÷ 노출(절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번). 클릭 후 구매 전환율 = 로그인 클릭 중 24시간 안에 같은 회원의 결제 성공이 있는 클릭의 비율. 비로그인 클릭은 분모에서 뺀다. 한 주문이 앞 24시간 안의 여러 클릭을 모두 전환으로 만든다(팀원 PoC 정의). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT place AS `위치`, `클릭률 %`, `클릭 후 구매 전환율 %` FROM (SELECT place, any(slot) AS s, any(page) AS p, countIf(t = 'i') AS `노출`, countIf(t = 'c') AS `클릭`, round(100 * `클릭` / nullIf(`노출`, 0), 2) AS `클릭률 %`, countIf(t = 'c' AND member_id != '') AS `로그인 클릭`, countIf(t = 'c' AND bought = 1) AS `구매로 이어진 클릭`, round(100 * `구매로 이어진 클릭` / nullIf(`로그인 클릭`, 0), 1) AS `클릭 후 구매 전환율 %` FROM (SELECT 'i' AS t, day, banner_id, slot, page, place, member_id, toUInt8(0) AS bought FROM analytics.v_banner_events WHERE event_type = 'BANNER_IMPRESSION' AND day >= d0 AND day <= d1 AND slot IN ('HOME_BRAND_TOP', 'HOME_BRAND_BOTTOM') UNION ALL SELECT 'c', day, banner_id, slot, page, place, member_id, bought FROM analytics.v_banner_clicks WHERE day >= d0 AND day <= d1 AND slot IN ('HOME_BRAND_TOP', 'HOME_BRAND_BOTTOM')) GROUP BY place) ORDER BY s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "데이터 없음",
+          "custom": {
+            "fillOpacity": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭률 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭 후 구매 전환율 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "위치",
+        "orientation": "horizontal",
+        "showValue": "always",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "브랜드 광고 일별 클릭률 (상단 vs 하단)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "description": "한국 날짜별 자리별 클릭률. 주마다 걸린 브랜드가 바뀌어도 상단, 하단 차이가 유지되는지 본다. 노출이 0인 날은 비어 있다. 클릭률 = 클릭 ÷ 노출(절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT toDateTime(day, 'Asia/Seoul') AS time, round(100 * countIf(t = 'c' AND slot = 'HOME_BRAND_TOP') / nullIf(countIf(t = 'i' AND slot = 'HOME_BRAND_TOP'), 0), 2) AS `상단`, round(100 * countIf(t = 'c' AND slot = 'HOME_BRAND_BOTTOM') / nullIf(countIf(t = 'i' AND slot = 'HOME_BRAND_BOTTOM'), 0), 2) AS `하단` FROM (SELECT 'i' AS t, day, banner_id, slot, page, place, member_id, toUInt8(0) AS bought FROM analytics.v_banner_events WHERE event_type = 'BANNER_IMPRESSION' AND day >= d0 AND day <= d1 AND slot IN ('HOME_BRAND_TOP', 'HOME_BRAND_BOTTOM') UNION ALL SELECT 'c', day, banner_id, slot, page, place, member_id, bought FROM analytics.v_banner_clicks WHERE day >= d0 AND day <= d1 AND slot IN ('HOME_BRAND_TOP', 'HOME_BRAND_BOTTOM')) GROUP BY day ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "브랜드 광고 브랜드 × 위치",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "description": "브랜드마다 상단, 하단에 걸린 날의 노출, 클릭, 전환. 위치 효과와 브랜드 효과를 나눠 본다. 브랜드 광고는 배너 ID(홈 배너 API)로 표시한다. 클릭률 = 클릭 ÷ 노출(절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번). 클릭 후 구매 전환율 = 로그인 클릭 중 24시간 안에 같은 회원의 결제 성공이 있는 클릭의 비율. 비로그인 클릭은 분모에서 뺀다. 한 주문이 앞 24시간 안의 여러 클릭을 모두 전환으로 만든다(팀원 PoC 정의). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT banner_id AS `브랜드 광고`, place AS `위치`, countIf(t = 'i') AS `노출`, countIf(t = 'c') AS `클릭`, round(100 * `클릭` / nullIf(`노출`, 0), 2) AS `클릭률 %`, countIf(t = 'c' AND member_id != '') AS `로그인 클릭`, countIf(t = 'c' AND bought = 1) AS `구매로 이어진 클릭`, round(100 * `구매로 이어진 클릭` / nullIf(`로그인 클릭`, 0), 1) AS `클릭 후 구매 전환율 %` FROM (SELECT 'i' AS t, day, banner_id, slot, page, place, member_id, toUInt8(0) AS bought FROM analytics.v_banner_events WHERE event_type = 'BANNER_IMPRESSION' AND day >= d0 AND day <= d1 AND slot IN ('HOME_BRAND_TOP', 'HOME_BRAND_BOTTOM') UNION ALL SELECT 'c', day, banner_id, slot, page, place, member_id, bought FROM analytics.v_banner_clicks WHERE day >= d0 AND day <= d1 AND slot IN ('HOME_BRAND_TOP', 'HOME_BRAND_BOTTOM')) GROUP BY banner_id, place ORDER BY `브랜드 광고`, `위치`"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭률 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭 후 구매 전환율 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "노출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "로그인 클릭"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "구매로 이어진 클릭"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 4,
+      "title": "기획전 배너 페이지별 클릭률과 클릭 후 구매 전환율",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 8,
+        "h": 8
+      },
+      "description": "Today's Brand 기획전 카드는 한 페이지 2장, 최대 3페이지다. 페이지 = 카드 순서를 2로 나눠 올림. 클릭률 = 클릭 ÷ 노출(절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번). 클릭 후 구매 전환율 = 로그인 클릭 중 24시간 안에 같은 회원의 결제 성공이 있는 클릭의 비율. 비로그인 클릭은 분모에서 뺀다. 한 주문이 앞 24시간 안의 여러 클릭을 모두 전환으로 만든다(팀원 PoC 정의). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT place AS `위치`, `클릭률 %`, `클릭 후 구매 전환율 %` FROM (SELECT place, any(slot) AS s, any(page) AS p, countIf(t = 'i') AS `노출`, countIf(t = 'c') AS `클릭`, round(100 * `클릭` / nullIf(`노출`, 0), 2) AS `클릭률 %`, countIf(t = 'c' AND member_id != '') AS `로그인 클릭`, countIf(t = 'c' AND bought = 1) AS `구매로 이어진 클릭`, round(100 * `구매로 이어진 클릭` / nullIf(`로그인 클릭`, 0), 1) AS `클릭 후 구매 전환율 %` FROM (SELECT 'i' AS t, day, banner_id, slot, page, place, member_id, toUInt8(0) AS bought FROM analytics.v_banner_events WHERE event_type = 'BANNER_IMPRESSION' AND day >= d0 AND day <= d1 AND slot = 'HOME_EXHIBITION' UNION ALL SELECT 'c', day, banner_id, slot, page, place, member_id, bought FROM analytics.v_banner_clicks WHERE day >= d0 AND day <= d1 AND slot = 'HOME_EXHIBITION') GROUP BY place) ORDER BY p"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "데이터 없음",
+          "custom": {
+            "fillOpacity": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭률 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭 후 구매 전환율 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "위치",
+        "orientation": "horizontal",
+        "showValue": "always",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "기획전 배너 일별 클릭률과 클릭 후 구매 전환율",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 8,
+        "w": 8,
+        "h": 8
+      },
+      "description": "한국 날짜별 기획전 카드 전체의 클릭률과 클릭 후 구매 전환율. 기획전이 바뀌는 날 흐름이 달라진다. 클릭률 = 클릭 ÷ 노출(절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번). 클릭 후 구매 전환율 = 로그인 클릭 중 24시간 안에 같은 회원의 결제 성공이 있는 클릭의 비율. 비로그인 클릭은 분모에서 뺀다. 한 주문이 앞 24시간 안의 여러 클릭을 모두 전환으로 만든다(팀원 PoC 정의). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT toDateTime(day, 'Asia/Seoul') AS time, round(100 * countIf(t = 'c') / nullIf(countIf(t = 'i'), 0), 2) AS `클릭률`, round(100 * countIf(t = 'c' AND bought = 1) / nullIf(countIf(t = 'c' AND member_id != ''), 0), 1) AS `클릭 후 구매 전환율` FROM (SELECT 'i' AS t, day, banner_id, slot, page, place, member_id, toUInt8(0) AS bought FROM analytics.v_banner_events WHERE event_type = 'BANNER_IMPRESSION' AND day >= d0 AND day <= d1 AND slot = 'HOME_EXHIBITION' UNION ALL SELECT 'c', day, banner_id, slot, page, place, member_id, bought FROM analytics.v_banner_clicks WHERE day >= d0 AND day <= d1 AND slot = 'HOME_EXHIBITION') GROUP BY day ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "기획전 배너별 성과",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 8,
+        "w": 8,
+        "h": 8
+      },
+      "description": "선택 기간에 노출된 기획전 카드별 노출, 클릭, 전환, 클릭률 높은 순. 기획전은 ID로 표시한다. 클릭률 = 클릭 ÷ 노출(절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번). 클릭 후 구매 전환율 = 로그인 클릭 중 24시간 안에 같은 회원의 결제 성공이 있는 클릭의 비율. 비로그인 클릭은 분모에서 뺀다. 한 주문이 앞 24시간 안의 여러 클릭을 모두 전환으로 만든다(팀원 PoC 정의). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT banner_id AS `기획전 ID`, countIf(t = 'i') AS `노출`, countIf(t = 'c') AS `클릭`, round(100 * `클릭` / nullIf(`노출`, 0), 2) AS `클릭률 %`, countIf(t = 'c' AND member_id != '') AS `로그인 클릭`, countIf(t = 'c' AND bought = 1) AS `구매로 이어진 클릭`, round(100 * `구매로 이어진 클릭` / nullIf(`로그인 클릭`, 0), 1) AS `클릭 후 구매 전환율 %` FROM (SELECT 'i' AS t, day, banner_id, slot, page, place, member_id, toUInt8(0) AS bought FROM analytics.v_banner_events WHERE event_type = 'BANNER_IMPRESSION' AND day >= d0 AND day <= d1 AND slot = 'HOME_EXHIBITION' UNION ALL SELECT 'c', day, banner_id, slot, page, place, member_id, bought FROM analytics.v_banner_clicks WHERE day >= d0 AND day <= d1 AND slot = 'HOME_EXHIBITION') GROUP BY banner_id ORDER BY `클릭률 %` DESC NULLS LAST"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭률 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭 후 구매 전환율 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "노출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "로그인 클릭"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "구매로 이어진 클릭"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 100,
+      "type": "row",
+      "title": "데이터 상태",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 101,
+      "title": "마지막 반영 후",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 6,
+        "h": 6
+      },
+      "description": "분석 저장소에 마지막으로 들어온 이벤트(commerce.payment-group.v1)가 지금부터 얼마나 지났는지. 1시간을 넘으면 노란색, 6시간을 넘으면 빨간색이다. 조용한 시간에도 늘어난다. 소비가 실제로 밀렸는지는 Kafka 랙 알림(AnalyticsIngestLagging)과 03 인프라 대시보드의 컨슈머 랙에서 본다(소비자 그룹 clickhouse-analytics.<토픽>).",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT dateDiff('second', max(received_at), now64(3, 'UTC')) AS `경과` FROM analytics.events_raw WHERE topic IN ('catalog.behavior.v1', 'commerce.payment-group.v1') HAVING count() > 0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dtdurations",
+          "noValue": "데이터 없음",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 3600
+              },
+              {
+                "color": "red",
+                "value": 21600
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 102,
+      "title": "원천 토픽과 raw 대조 (최근 29일)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 17,
+        "w": 18,
+        "h": 6
+      },
+      "description": "최근 29일에 받은 건수다(DLQ 보관 30일에 맞춤). 원천 메시지는 Kafka 위치(오프셋)로 센 수이고, 그 위치가 raw 와 DLQ 어디에도 없으면 누락이다. 누락이 0 이 아니면 적재가 메시지를 건너뛴 것이다. 아직 읽지 않은 최신 메시지는 여기 안 보인다. 조용한 시간에도 늘어난다. 소비가 실제로 밀렸는지는 Kafka 랙 알림(AnalyticsIngestLagging)과 03 인프라 대시보드의 컨슈머 랙에서 본다(소비자 그룹 clickhouse-analytics.<토픽>).",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT topic AS `토픽`, source_messages AS `원천 메시지`, stored_messages AS `저장`, missing_messages AS `누락`, dlq_messages AS `DLQ`, toUnixTimestamp64Milli(last_received_at) AS `마지막 도착`, toUnixTimestamp64Milli(last_occurred_at) AS `마지막 발생` FROM analytics.v_ingest_status WHERE topic IN ('catalog.behavior.v1', 'commerce.payment-group.v1') ORDER BY topic"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "토픽"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "누락"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "마지막 도착"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "마지막 발생"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 103,
+      "title": "원천 이벤트와 지표 반영 대조",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 5
+      },
+      "description": "선택한 기간(발생일, 한국 날짜)의 건수다. 원천 이벤트는 raw 의 고유 이벤트 수, 지표 반영은 위 카드가 센 건수다. 차이는 제외 계정(analytics.excluded_members)이고, 쿠폰 발급은 같은 회원이 같은 쿠폰을 다시 받은 건도 차이에 들어간다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT metric AS `지표`, sum(source_events) AS `원천 이벤트`, sum(metric_events) AS `지표 반영`, sum(gap) AS `차이` FROM analytics.v_metric_reconcile WHERE day >= d0 AND day <= d1 AND metric IN ('결제 성공', '행동 기록') GROUP BY metric ORDER BY metric"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: 건",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
