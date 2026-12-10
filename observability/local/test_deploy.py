@@ -117,7 +117,8 @@ class BusinessDashboardTest(unittest.TestCase):
         return [p for d in self.dashboards.values() for p in d["panels"]]
 
     def test_overview_and_details_exist(self):
-        self.assertEqual({d["uid"] for d in self.dashboards.values()}, {"business", "business-sales", "business-coupon", "business-products", "business-funnel", "business-payments", "business-customers"})
+        self.assertEqual({d["uid"] for d in self.dashboards.values()}, {"business", "business-sales", "business-coupon", "business-products", "business-funnel", "business-payments", "business-customers",
+                                                                    "business-banners"})
 
     def test_queries_read_clickhouse_only(self):
         for p in self.panels():
@@ -158,9 +159,18 @@ class BusinessDashboardTest(unittest.TestCase):
             self.assertIn("analytics.v_ingest_status", sqls.get("원천 토픽과 raw 대조 (최근 29일)", ""), d["uid"])
             self.assertIn("analytics.v_metric_reconcile", sqls.get("원천 이벤트와 지표 반영 대조", ""), d["uid"])
 
+    def test_banner_dashboard_matches_poc_panels(self):
+        # B5: 팀원 PoC(Infra feat/#90)의 배너 패널 6개를 실제 행동 기록 뷰로 그린다.
+        d = self.dashboards["dashboard-business-banners.json"]
+        sqls = [p["targets"][0]["rawSql"] for p in d["panels"] if p["id"] < 100]
+        self.assertEqual(len(sqls), 6)
+        for sql in sqls:
+            self.assertIn("analytics.v_banner_events", sql)
+            self.assertIn("analytics.v_banner_clicks", sql)
+
     def test_late_data_turns_card_red(self):
         cards = [p for p in self.panels() if p["title"] == "마지막 반영 후"]
-        self.assertEqual(len(cards), 7)
+        self.assertEqual(len(cards), 8)
         for p in cards:
             steps = p["fieldConfig"]["defaults"]["thresholds"]["steps"]
             self.assertEqual([s["color"] for s in steps], ["green", "yellow", "red"])
