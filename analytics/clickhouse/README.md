@@ -64,6 +64,10 @@ FROM system.kafka_consumers;                                              -- 소
 | `v_products` | 상품 1개의 현재 이름, 카테고리, 판매자, 삭제 여부 | P1 |
 | `v_skus` | SKU 1개의 현재 판매가(`current_price`), 판매 상태 | P1 |
 | `v_payment_items` | 결제 성공 1건의 주문 줄 1개. 매출, 카테고리, 가격대 | P2 |
+| `v_behavior_events` | 행동 기록 1건(방문, 상품 상세, 구매 클릭) | F1 |
+| `v_visitor_members` | 방문자 1명과 마지막으로 로그인한 회원 | F1 |
+| `v_funnel_people` | 한국 날짜와 사람 1쌍. 단계별 도달(0, 1)과 집계 중 | F1 |
+| `v_funnel_daily` | 한국 날짜 하루. 단계별 사람 수와 전환율 | F1 |
 
 **공통 규칙**
 - 날짜(`day`)는 발생 시각을 한국 시간 날짜로 바꾼 값이다. 시각은 UTC로 둔다.
@@ -160,4 +164,13 @@ python3 observability/local/deploy.py --app-namespace shoppinglive-dev --apply
 
 - 단가 = 줄 금액 ÷ 수량(할인 나누기 전). 쿠폰 할인으로 구간이 바뀌지 않게 한다.
 - 화면 정렬은 `price_band_order`로 한다.
+
+**퍼널 (F1)**
+- 단계: 방문(`PAGE_VIEW`) → 상품 상세(`PRODUCT_DETAIL_VIEW`) → 구매 클릭(`PURCHASE_CLICK`) → 주문 완료(결제 성공).
+- 사람: 로그인한 적이 있는 방문자는 회원(`m:회원 ID`), 아니면 방문자(`v:방문자 ID`). 같은 사람이 여러 번 하거나 브라우저를 바꿔도 하루 1명이다.
+- 주문 완료: 구매 클릭 뒤 24시간 안에 같은 회원이 결제 성공. 상품 ID가 있는 결제는 클릭한 상품과 같아야 한다(공통 정의 '귀속').
+- 닫힌 퍼널: 그날 앞 단계에 닿은 사람만 다음 단계로 센다. 그래서 전환율이 100%를 넘지 않는다.
+- 제외 회원으로 로그인한 방문자는 로그인 전 기록까지 뺀다.
+- `counting = 1`은 오늘과 어제(KST)다. 늦은 기록과 귀속 때문에 숫자가 바뀔 수 있어 화면에 '집계 중'으로 표시한다.
+- 기간 전체 사람 수는 `v_funnel_people`에서 `uniqExactIf(person, 단계)`로 센다(날짜별 합이 아님).
 
