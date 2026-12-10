@@ -189,6 +189,16 @@ class MetricViewTest(unittest.TestCase):
         self.assertIn('uniqExactIf(person, visited)', daily)
         self.assertIn('nullIf(visitors, 0)', daily)
 
+    def test_views_only_read_views_defined_above(self):
+        # 새 ClickHouse 에 처음 적용하면 뒤에서 만드는 뷰를 읽는 뷰는 실패한다(다시 적용할 때는 이미 있어서 통과해 버린다).
+        defined = set()
+        for match in re.finditer(r'CREATE (?:OR REPLACE VIEW|TABLE IF NOT EXISTS) analytics\.(\w+) AS|CREATE TABLE IF NOT EXISTS analytics\.(\w+)|(analytics\.(v_\w+))', VIEWS):
+            name = match.group(1) or match.group(2)
+            if name:
+                defined.add(name)
+            elif match.group(4) not in defined:
+                self.fail(f'{match.group(4)} 를 정의하기 전에 읽는다')
+
     def test_views_are_plain_views_and_rerunnable(self):
         # 일반 뷰라 늦게 온 기록이 다음 조회에 바로 들어간다. 저장하는 뷰를 만들면 다시 계산 규칙이 따로 필요하다.
         self.assertNotIn('MATERIALIZED', VIEWS)
