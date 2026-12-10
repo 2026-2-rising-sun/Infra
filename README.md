@@ -19,6 +19,7 @@ Infra/
 ├── terraform/       # AWS 인프라 코드 (골격만)
 ├── argocd/          # GitOps 배포 정의 (골격만, 미적용)
 ├── observability/   # 로컬 로그·메트릭·트레이스
+├── analytics/       # 비즈니스 지표 ClickHouse 테이블과 Kafka 적재
 ├── tests/           # e2e / performance (골격만, 툴 미정)
 └── docs/            # 런북, 성능 측정 기록
 ```

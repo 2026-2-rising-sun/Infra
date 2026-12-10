@@ -82,6 +82,7 @@ Strimzi 오퍼레이터가 CR 을 읽어 브로커 파드와 토픽을 만든다
 - `perf`/`demo` 는 나중에 다른 방식으로 갈 수 있어 `base` 가 아니라 dev overlay 에만 뒀다.
 - ClickHouse 는 datatier 중 유일하게 데이터를 보존한다. raw 테이블은 원본을 지우지 않고 쌓는 저장소인데 Kafka 가 `ephemeral` 이라 다시 읽어 채울 수 없기 때문이다. 파드 재시작·교체에는 남고 kind 클러스터를 지우면 같이 사라진다.
   - DB `analytics` 를 최초 기동 때 만든다. 계정은 `datatier/clickhouse.yaml` 의 Secret(`shoppinglive` / `changeme`, dev 전용)이며 SQL 로 사용자·권한을 만들 수 있다.
+  - 테이블과 Kafka 적재는 [`analytics/clickhouse`](../analytics/clickhouse/README.md)의 `apply.py`로 만든다.
   - 확인: `kubectl exec -n shoppinglive-dev clickhouse-0 -- clickhouse-client --user shoppinglive --password changeme -q 'SELECT version()'`
   - 데이터까지 지우려면 StatefulSet 을 지운 뒤 PVC `data-clickhouse-0` 도 지운다. StatefulSet 만 지우면 PVC 가 남아 다음 기동 때 그대로 붙는다.
   - 클러스터에 기본 StorageClass 가 있어야 한다. 없으면 PVC 가 Pending 이라 파드가 뜨지 않는다.
