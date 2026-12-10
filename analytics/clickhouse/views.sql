@@ -566,6 +566,41 @@ FROM (SELECT * FROM analytics.v_copy_events WHERE event_type = 'COPY_CLICK') AS 
 LEFT JOIN analytics.v_payment_items AS p ON p.member_id = c.member_id AND c.member_id != ''
 GROUP BY c.event_id, c.occurred_at, c.day, c.experiment_key, c.copy_group, c.copy_id, c.visitor_id, c.member_id, c.product_id;
 
+-- O4 쿠폰 비교군 -------------------------------------------------------------------------------
+
+-- 쿠폰 비교군(Backend ADR 0484) 비교용 회원 활동. 한 행 = 회원의 활동 1건이다.
+--   visit: 로그인 상태의 행동 기록, payment: 결제 성공(paid_amount, coupon_id, discount_amount), claim: 쿠폰 발급(회원, 쿠폰 한 쌍의 첫 발급).
+--   discount_amount 는 v_payments 와 같다(할인액이 없는 이전 결제는 NULL). 결제가 아닌 행은 coupon_id '', discount_amount NULL 이다.
+-- 비교군 키와 비율을 인자로 받는 뷰다. 읽을 때 v_coupon_holdout_activity(key = 'coupon-holdout-v1', percent = 10) 처럼 넘긴다.
+--   ClickHouse 는 Backend 설정(commercecore.coupons.holdout.key, percent)을 모른다. 화면(Grafana 변수)에서 같은 값을 넣는다.
+--   값을 저장하지 않으므로 결과는 raw 와 인자만으로 정해진다.
+-- 칸 번호 = SHA-256(키 + ':' + 회원 ID) 앞 8바이트를 부호 없는 big-endian 정수로 읽어 10000 으로 나눈 나머지.
+--   reinterpretAsUInt64 는 little-endian 으로 읽어 8바이트를 뒤집는다. 회원 ID 는 JWT sub 문자열 그대로 쓴다(대소문자, 하이픈을 바꾸지 않는다).
+--   칸 번호 < 비율 × 100 이면 비교군(holdout = 1)이다. 비율 0 이면 비교군이 없다(Backend 기본값, 꺼짐).
+--   ADR 예시: 키 coupon-holdout-v1 에서 00000000-0000-4000-8000-000000000000 → 491, 11111111-1111-4111-8111-111111111111 → 7976.
+-- 제외 회원은 읽는 뷰(v_behavior_events, v_payments, v_coupon_issues)에서 이미 빠진다.
+CREATE OR REPLACE VIEW analytics.v_coupon_holdout_activity AS
+SELECT
+    member_id,
+    occurred_at,
+    day,
+    kind,
+    paid_amount,
+    coupon_id,
+    discount_amount,
+    reinterpretAsUInt64(reverse(substring(SHA256(concat({key:String}, ':', member_id)), 1, 8))) % 10000 AS bucket,
+    toUInt8(bucket < least({percent:UInt8}, 100) * 100) AS holdout
+FROM
+(
+    SELECT member_id, occurred_at, day, 'visit' AS kind, toInt64(0) AS paid_amount, '' AS coupon_id, CAST(NULL, 'Nullable(Int64)') AS discount_amount
+    FROM analytics.v_behavior_events
+    UNION ALL
+    SELECT member_id, occurred_at, day, 'payment', paid_amount, coupon_id, discount_amount FROM analytics.v_payments
+    UNION ALL
+    SELECT member_id, issued_at, day, 'claim', 0, '', NULL FROM analytics.v_coupon_issues
+)
+WHERE member_id != '';
+
 -- 대조 ----------------------------------------------------------------------------------------
 
 -- 다른 지표 뷰를 모두 읽으므로 파일 맨 끝에 둔다(새 ClickHouse 에 처음 적용할 때 앞에서 만든 뷰만 쓸 수 있다).
