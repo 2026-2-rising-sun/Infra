@@ -117,7 +117,7 @@ class BusinessDashboardTest(unittest.TestCase):
         return [p for d in self.dashboards.values() for p in d["panels"]]
 
     def test_overview_and_details_exist(self):
-        self.assertEqual({d["uid"] for d in self.dashboards.values()}, {"business", "business-sales", "business-coupon"})
+        self.assertEqual({d["uid"] for d in self.dashboards.values()}, {"business", "business-sales", "business-coupon", "business-products"})
 
     def test_queries_read_clickhouse_only(self):
         for p in self.panels():
@@ -160,7 +160,7 @@ class BusinessDashboardTest(unittest.TestCase):
 
     def test_late_data_turns_card_red(self):
         cards = [p for p in self.panels() if p["title"] == "마지막 반영 후"]
-        self.assertEqual(len(cards), 3)
+        self.assertEqual(len(cards), 4)
         for p in cards:
             steps = p["fieldConfig"]["defaults"]["thresholds"]["steps"]
             self.assertEqual([s["color"] for s in steps], ["green", "yellow", "red"])
