@@ -180,6 +180,7 @@ class MetricViewTest(unittest.TestCase):
         views = metric_views()
         self.assertIn('GROUP BY event_id, occurred_at', views['v_behavior_events'])
         self.assertIn('analytics.excluded_members', views['v_behavior_events'])
+        self.assertIn('catalog.behavior.v1', apply.read_topics(apply.HERE / 'topics.txt'))  # 뷰가 읽는 토픽을 적재한다
         people = views['v_funnel_people']
         self.assertIn("concat('m:', m.member_id), concat('v:', e.visitor_id)) AS person", people)  # 로그인한 방문자는 회원으로 묶는다
         self.assertIn('c.occurred_at + toIntervalHour(24)', people)
