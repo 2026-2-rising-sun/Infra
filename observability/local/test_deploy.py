@@ -118,7 +118,7 @@ class BusinessDashboardTest(unittest.TestCase):
 
     def test_overview_and_details_exist(self):
         self.assertEqual({d["uid"] for d in self.dashboards.values()}, {"business", "business-sales", "business-coupon", "business-products", "business-funnel", "business-payments", "business-customers",
-                                                                    "business-banners"})
+                                                                    "business-banners", "business-copy"})
 
     def test_queries_read_clickhouse_only(self):
         for p in self.panels():
@@ -168,9 +168,23 @@ class BusinessDashboardTest(unittest.TestCase):
             self.assertIn("analytics.v_banner_events", sql)
             self.assertIn("analytics.v_banner_clicks", sql)
 
+    def test_copy_dashboard_follows_adr(self):
+        # R5: 문구 A/B 패널은 문구 뷰만 읽고, 판정은 ADR 0482 의 1,000명, 95% 신뢰구간 규칙을 따른다.
+        d = self.dashboards["dashboard-business-copy.json"]
+        sqls = {p["title"]: p["targets"][0]["rawSql"] for p in d["panels"] if p["id"] < 100}
+        self.assertEqual(len(sqls), 4)
+        for sql in sqls.values():
+            self.assertIn("analytics.v_copy_events", sql)
+            self.assertIn("analytics.v_copy_clicks", sql)
+            self.assertIn("experiment_key = '${experiment}'", sql)
+        self.assertIn("least(peopleA, peopleB) < 1000", sqls["판정"])
+        self.assertIn("100 * 1.96 * sqrt(", sqls["판정"])
+        self.assertIn("cB < cA, 'A 유지'", sqls["판정"])  # 클릭률이 이겨도 구매전환율이 낮으면 B 를 채택하지 않는다
+        self.assertEqual(d["templating"]["list"][0]["name"], "experiment")
+
     def test_late_data_turns_card_red(self):
         cards = [p for p in self.panels() if p["title"] == "마지막 반영 후"]
-        self.assertEqual(len(cards), 8)
+        self.assertEqual(len(cards), 9)
         for p in cards:
             steps = p["fieldConfig"]["defaults"]["thresholds"]["steps"]
             self.assertEqual([s["color"] for s in steps], ["green", "yellow", "red"])

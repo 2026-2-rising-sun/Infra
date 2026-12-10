@@ -1,0 +1,609 @@
+{
+  "uid": "business-copy",
+  "title": "14 문구 A/B 비교",
+  "description": "상품 카드 혜택 문구 A/B(R5, ADR 0482). 실험별 그룹 표본, 클릭률, 구매전환율과 판정(B 우세, A 유지, 판단 보류)을 본다.",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "5m",
+  "time": {
+    "from": "now-6d/d",
+    "to": "now/d"
+  },
+  "timezone": "Asia/Seoul",
+  "tags": [
+    "shoppinglive",
+    "local",
+    "business"
+  ],
+  "links": [
+    {
+      "title": "비즈니스 지표",
+      "type": "dashboards",
+      "tags": [
+        "business"
+      ],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "type": "query",
+        "name": "experiment",
+        "label": "실험 키",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT experiment_key FROM analytics.v_copy_events GROUP BY experiment_key ORDER BY max(occurred_at) DESC",
+        "definition": "SELECT experiment_key FROM analytics.v_copy_events GROUP BY experiment_key ORDER BY max(occurred_at) DESC",
+        "refresh": 1,
+        "sort": 0,
+        "multi": false,
+        "includeAll": false,
+        "current": {},
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "판정",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 10,
+        "h": 7
+      },
+      "description": "선택 기간, 고른 실험의 결론. 판정 규칙(ADR 0482 초안): 어느 그룹이든 문구를 본 사람이 1,000명보다 적으면 판단 보류. 클릭률 차이(B − A)의 95% 신뢰구간이 0을 포함하면 차이가 없다고 보고 판단 보류(지금 문구 A 를 유지). 구간 전체가 0보다 작으면 A 유지. 구간 전체가 0보다 커도 B 의 구매전환율이 A 보다 낮으면 A 유지, 아니면 B 우세. 어느 그룹이든 로그인 클릭이 없어 구매전환율을 셀 수 없으면 판단 보류. 클릭률 = 문구 클릭 ÷ 문구 노출(상품 카드의 문구가 화면에 보인 수). 그룹별로 센다(ADR 0482 주 지표). 구매전환율 = 로그인 클릭 중 클릭 뒤 24시간 안에 같은 회원이 그 상품을 결제 성공한 클릭의 비율(보조 지표). 비로그인 클릭은 분모에서 뺀다. 상품 ID 가 없는 이전 결제는 회원만 맞으면 잇는다(퍼널과 같다). 사람 = 방문자. 한 실험에서 A, B 를 모두 본 방문자(로그인하며 그룹이 바뀐 사람)는 그 실험에서 기록 전체를 뺀다. 위에서 고른 실험 키 하나만 본다. A 는 지금 문구, B 는 바꾼 문구다. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT multiIf(least(peopleA, peopleB) < 1000, '판단 보류', lo <= 0 AND hi >= 0, '판단 보류', hi < 0, 'A 유지', cA IS NULL OR cB IS NULL, '판단 보류', cB < cA, 'A 유지', 'B 우세') AS `판정`, multiIf(least(peopleA, peopleB) < 1000, concat('문구를 본 사람이 1,000명보다 적은 그룹이 있다 (A ', toString(peopleA), '명, B ', toString(peopleB), '명)'), lo <= 0 AND hi >= 0, '클릭률 차이의 95% 신뢰구간이 0을 포함한다 (차이 없음, 지금 문구 A 유지)', hi < 0, 'B 클릭률이 A 보다 낮다', cA IS NULL OR cB IS NULL, 'B 클릭률이 높지만 로그인 클릭이 없는 그룹이 있어 구매전환율을 비교할 수 없다', cB < cA, 'B 클릭률이 높지만 구매전환율이 A 보다 낮다', 'B 클릭률이 높고 구매전환율이 A 보다 낮지 않다') AS `이유` FROM (SELECT *, clkA / nullIf(impA, 0) AS pA, clkB / nullIf(impB, 0) AS pB, buyA / nullIf(loginA, 0) AS cA, buyB / nullIf(loginB, 0) AS cB, 100 * (pB - pA) AS diff, 100 * 1.96 * sqrt(greatest(pA * (1 - pA), 0) / impA + greatest(pB * (1 - pB), 0) / impB) AS margin, diff - margin AS lo, diff + margin AS hi FROM (SELECT uniqExactIf(visitor_id, t = 'i' AND copy_group = 'A') AS peopleA, countIf(t = 'i' AND copy_group = 'A') AS impA, countIf(t = 'c' AND copy_group = 'A') AS clkA, countIf(t = 'c' AND member_id != '' AND copy_group = 'A') AS loginA, countIf(t = 'c' AND bought = 1 AND copy_group = 'A') AS buyA, uniqExactIf(visitor_id, t = 'i' AND copy_group = 'B') AS peopleB, countIf(t = 'i' AND copy_group = 'B') AS impB, countIf(t = 'c' AND copy_group = 'B') AS clkB, countIf(t = 'c' AND member_id != '' AND copy_group = 'B') AS loginB, countIf(t = 'c' AND bought = 1 AND copy_group = 'B') AS buyB FROM (SELECT 'i' AS t, day, copy_group, copy_id, visitor_id, member_id, toUInt8(0) AS bought FROM analytics.v_copy_events WHERE event_type = 'COPY_IMPRESSION' AND day >= d0 AND day <= d1 AND experiment_key = '${experiment}' UNION ALL SELECT 'c', day, copy_group, copy_id, visitor_id, member_id, bought FROM analytics.v_copy_clicks WHERE day >= d0 AND day <= d1 AND experiment_key = '${experiment}') HAVING count() > 0))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "B 우세": {
+                  "color": "green",
+                  "index": 0
+                },
+                "A 유지": {
+                  "color": "blue",
+                  "index": 1
+                },
+                "판단 보류": {
+                  "color": "orange",
+                  "index": 2
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "이유"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "transparent"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^(판정|이유)$/"
+        },
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "horizontal"
+      }
+    },
+    {
+      "id": 2,
+      "title": "클릭률 차이와 95% 신뢰구간",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 10,
+        "y": 0,
+        "w": 14,
+        "h": 7
+      },
+      "description": "B 클릭률에서 A 클릭률을 뺀 값(%p)과 그 95% 신뢰구간. 하한과 상한 사이에 0이 있으면 차이가 있다고 볼 수 없다. 95% 신뢰구간은 두 비율 차이의 정규 근사다(표본 = 노출 수). 차이 = pB − pA, 표준오차 = √(pA(1 − pA)/노출A + pB(1 − pB)/노출B), 구간 = 차이 ± 1.96 × 표준오차. 단위는 %p. 클릭률 = 문구 클릭 ÷ 문구 노출(상품 카드의 문구가 화면에 보인 수). 그룹별로 센다(ADR 0482 주 지표). 사람 = 방문자. 한 실험에서 A, B 를 모두 본 방문자(로그인하며 그룹이 바뀐 사람)는 그 실험에서 기록 전체를 뺀다. 위에서 고른 실험 키 하나만 본다. A 는 지금 문구, B 는 바꾼 문구다. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT round(diff, 2) AS `클릭률 차이 (B − A)`, round(lo, 2) AS `95% 신뢰구간 하한`, round(hi, 2) AS `95% 신뢰구간 상한` FROM (SELECT *, clkA / nullIf(impA, 0) AS pA, clkB / nullIf(impB, 0) AS pB, buyA / nullIf(loginA, 0) AS cA, buyB / nullIf(loginB, 0) AS cB, 100 * (pB - pA) AS diff, 100 * 1.96 * sqrt(greatest(pA * (1 - pA), 0) / impA + greatest(pB * (1 - pB), 0) / impB) AS margin, diff - margin AS lo, diff + margin AS hi FROM (SELECT uniqExactIf(visitor_id, t = 'i' AND copy_group = 'A') AS peopleA, countIf(t = 'i' AND copy_group = 'A') AS impA, countIf(t = 'c' AND copy_group = 'A') AS clkA, countIf(t = 'c' AND member_id != '' AND copy_group = 'A') AS loginA, countIf(t = 'c' AND bought = 1 AND copy_group = 'A') AS buyA, uniqExactIf(visitor_id, t = 'i' AND copy_group = 'B') AS peopleB, countIf(t = 'i' AND copy_group = 'B') AS impB, countIf(t = 'c' AND copy_group = 'B') AS clkB, countIf(t = 'c' AND member_id != '' AND copy_group = 'B') AS loginB, countIf(t = 'c' AND bought = 1 AND copy_group = 'B') AS buyB FROM (SELECT 'i' AS t, day, copy_group, copy_id, visitor_id, member_id, toUInt8(0) AS bought FROM analytics.v_copy_events WHERE event_type = 'COPY_IMPRESSION' AND day >= d0 AND day <= d1 AND experiment_key = '${experiment}' UNION ALL SELECT 'c', day, copy_group, copy_id, visitor_id, member_id, bought FROM analytics.v_copy_clicks WHERE day >= d0 AND day <= d1 AND experiment_key = '${experiment}') HAVING count() > 0))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음",
+          "unit": "suffix:%p",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "horizontal"
+      }
+    },
+    {
+      "id": 3,
+      "title": "그룹별 표본과 성과",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 24,
+        "h": 5
+      },
+      "description": "선택 기간, 고른 실험의 그룹별 수. 본 사람 = 문구 노출이 있는 방문자 수(판단 보류 기준 1,000명). 문구 ID 는 그 그룹에 노출된 문구다. 클릭률 = 문구 클릭 ÷ 문구 노출(상품 카드의 문구가 화면에 보인 수). 그룹별로 센다(ADR 0482 주 지표). 구매전환율 = 로그인 클릭 중 클릭 뒤 24시간 안에 같은 회원이 그 상품을 결제 성공한 클릭의 비율(보조 지표). 비로그인 클릭은 분모에서 뺀다. 상품 ID 가 없는 이전 결제는 회원만 맞으면 잇는다(퍼널과 같다). 사람 = 방문자. 한 실험에서 A, B 를 모두 본 방문자(로그인하며 그룹이 바뀐 사람)는 그 실험에서 기록 전체를 뺀다. 위에서 고른 실험 키 하나만 본다. A 는 지금 문구, B 는 바꾼 문구다. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT copy_group AS `그룹`, arrayStringConcat(arraySort(groupUniqArray(copy_id)), ', ') AS `문구 ID`, uniqExactIf(visitor_id, t = 'i') AS `본 사람`, countIf(t = 'i') AS `노출`, countIf(t = 'c') AS `클릭`, round(100 * `클릭` / nullIf(`노출`, 0), 2) AS `클릭률 %`, countIf(t = 'c' AND member_id != '') AS `로그인 클릭`, countIf(t = 'c' AND bought = 1) AS `구매로 이어진 클릭`, round(100 * `구매로 이어진 클릭` / nullIf(`로그인 클릭`, 0), 1) AS `구매전환율 %` FROM (SELECT 'i' AS t, day, copy_group, copy_id, visitor_id, member_id, toUInt8(0) AS bought FROM analytics.v_copy_events WHERE event_type = 'COPY_IMPRESSION' AND day >= d0 AND day <= d1 AND experiment_key = '${experiment}' UNION ALL SELECT 'c', day, copy_group, copy_id, visitor_id, member_id, bought FROM analytics.v_copy_clicks WHERE day >= d0 AND day <= d1 AND experiment_key = '${experiment}') GROUP BY copy_group ORDER BY copy_group"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭률 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "구매전환율 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "노출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "클릭"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "로그인 클릭"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "구매로 이어진 클릭"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "본 사람"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 명"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 4,
+      "title": "일별 클릭률 (A vs B)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 24,
+        "h": 8
+      },
+      "description": "한국 날짜별 그룹별 클릭률. 요일마다 쇼핑 습관이 달라 한 주 이상 같은 방향인지 본다(ADR 기본 기간 14일, 최소 7일). 노출이 0인 날은 비어 있다. 클릭률 = 문구 클릭 ÷ 문구 노출(상품 카드의 문구가 화면에 보인 수). 그룹별로 센다(ADR 0482 주 지표). 사람 = 방문자. 한 실험에서 A, B 를 모두 본 방문자(로그인하며 그룹이 바뀐 사람)는 그 실험에서 기록 전체를 뺀다. 위에서 고른 실험 키 하나만 본다. A 는 지금 문구, B 는 바꾼 문구다. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT toDateTime(day, 'Asia/Seoul') AS time, round(100 * countIf(t = 'c' AND copy_group = 'A') / nullIf(countIf(t = 'i' AND copy_group = 'A'), 0), 2) AS `A`, round(100 * countIf(t = 'c' AND copy_group = 'B') / nullIf(countIf(t = 'i' AND copy_group = 'B'), 0), 2) AS `B` FROM (SELECT 'i' AS t, day, copy_group, copy_id, visitor_id, member_id, toUInt8(0) AS bought FROM analytics.v_copy_events WHERE event_type = 'COPY_IMPRESSION' AND day >= d0 AND day <= d1 AND experiment_key = '${experiment}' UNION ALL SELECT 'c', day, copy_group, copy_id, visitor_id, member_id, bought FROM analytics.v_copy_clicks WHERE day >= d0 AND day <= d1 AND experiment_key = '${experiment}') GROUP BY day ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 100,
+      "type": "row",
+      "title": "데이터 상태",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 101,
+      "title": "마지막 반영 후",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 6,
+        "h": 6
+      },
+      "description": "분석 저장소에 마지막으로 들어온 이벤트(commerce.payment-group.v1)가 지금부터 얼마나 지났는지. 1시간을 넘으면 노란색, 6시간을 넘으면 빨간색이다. 조용한 시간에도 늘어난다. 소비가 실제로 밀렸는지는 Kafka 랙 알림(AnalyticsIngestLagging)과 03 인프라 대시보드의 컨슈머 랙에서 본다(소비자 그룹 clickhouse-analytics.<토픽>).",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT dateDiff('second', max(received_at), now64(3, 'UTC')) AS `경과` FROM analytics.events_raw WHERE topic IN ('catalog.behavior.v1', 'commerce.payment-group.v1') HAVING count() > 0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dtdurations",
+          "noValue": "데이터 없음",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 3600
+              },
+              {
+                "color": "red",
+                "value": 21600
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 102,
+      "title": "원천 토픽과 raw 대조 (최근 29일)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 21,
+        "w": 18,
+        "h": 6
+      },
+      "description": "최근 29일에 받은 건수다(DLQ 보관 30일에 맞춤). 원천 메시지는 Kafka 위치(오프셋)로 센 수이고, 그 위치가 raw 와 DLQ 어디에도 없으면 누락이다. 누락이 0 이 아니면 적재가 메시지를 건너뛴 것이다. 아직 읽지 않은 최신 메시지는 여기 안 보인다. 조용한 시간에도 늘어난다. 소비가 실제로 밀렸는지는 Kafka 랙 알림(AnalyticsIngestLagging)과 03 인프라 대시보드의 컨슈머 랙에서 본다(소비자 그룹 clickhouse-analytics.<토픽>).",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT topic AS `토픽`, source_messages AS `원천 메시지`, stored_messages AS `저장`, missing_messages AS `누락`, dlq_messages AS `DLQ`, toUnixTimestamp64Milli(last_received_at) AS `마지막 도착`, toUnixTimestamp64Milli(last_occurred_at) AS `마지막 발생` FROM analytics.v_ingest_status WHERE topic IN ('catalog.behavior.v1', 'commerce.payment-group.v1') ORDER BY topic"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "토픽"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "누락"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "마지막 도착"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "마지막 발생"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 103,
+      "title": "원천 이벤트와 지표 반영 대조",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 5
+      },
+      "description": "선택한 기간(발생일, 한국 날짜)의 건수다. 원천 이벤트는 raw 의 고유 이벤트 수, 지표 반영은 위 카드가 센 건수다. 차이는 제외 계정(analytics.excluded_members)이고, 쿠폰 발급은 같은 회원이 같은 쿠폰을 다시 받은 건도 차이에 들어간다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT metric AS `지표`, sum(source_events) AS `원천 이벤트`, sum(metric_events) AS `지표 반영`, sum(gap) AS `차이` FROM analytics.v_metric_reconcile WHERE day >= d0 AND day <= d1 AND metric IN ('결제 성공', '행동 기록') GROUP BY metric ORDER BY metric"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: 건",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      }
+    }
+  ]
+}

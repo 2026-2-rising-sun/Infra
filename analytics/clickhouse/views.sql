@@ -315,6 +315,7 @@ LEFT JOIN analytics.v_products AS p ON p.product_id = l.product_id;
 -- 행동 기록 1건(Backend#478 행동 로그 명세). 같은 이벤트는 event_id 로 한 번만 센다.
 -- 제외 회원으로 로그인한 적이 있는 방문자는 로그인 전 기록까지 모두 뺀다(공통 정의 '제외 계정').
 -- memberId 가 null 이면 '' 다(비회원). 배너 기록(BANNER_IMPRESSION, BANNER_CLICK)만 banner_id, slot, position 이 있다.
+-- 문구 기록(COPY_IMPRESSION, COPY_CLICK)만 experiment_key, copy_group(A, B), copy_id 가 있다(payload 의 experimentKey, group, copyId).
 CREATE OR REPLACE VIEW analytics.v_behavior_events AS
 SELECT
     event_id,
@@ -330,7 +331,10 @@ SELECT
     JSONExtractString(message, 'payload', 'entry') AS entry,
     JSONExtractString(message, 'payload', 'bannerId') AS banner_id,
     JSONExtractString(message, 'payload', 'slot') AS slot,
-    JSONExtractUInt(message, 'payload', 'position') AS position
+    JSONExtractUInt(message, 'payload', 'position') AS position,
+    JSONExtractString(message, 'payload', 'experimentKey') AS experiment_key,
+    JSONExtractString(message, 'payload', 'group') AS copy_group,
+    JSONExtractString(message, 'payload', 'copyId') AS copy_id
 FROM
 (
     SELECT event_id, occurred_at, any(event_type) AS event_type, any(message) AS message
@@ -527,6 +531,40 @@ SELECT
 FROM (SELECT * FROM analytics.v_banner_events WHERE event_type = 'BANNER_CLICK') AS c
 LEFT JOIN analytics.v_payments AS p ON p.member_id = c.member_id AND c.member_id != ''
 GROUP BY c.event_id, c.occurred_at, c.day, c.member_id, c.banner_id, c.slot, c.position, c.page, c.place;
+
+-- R5 문구 A/B -------------------------------------------------------------------------------
+
+-- 상품 카드 문구 노출과 클릭 1건(Backend ADR 0482 문구 A/B 배정). 실험 키와 그룹(A 지금 문구, B 바꾼 문구)을 함께 싣는다.
+-- 사람 = 방문자(visitor_id). 배정은 로그인 전에는 방문자 ID, 로그인 뒤에는 회원 ID 로 하므로 실험 중 로그인하면 그룹이 바뀔 수 있다.
+-- 한 실험에서 A, B 를 모두 본 방문자는 그 실험 분석에서 기록 전체를 뺀다(ADR 의 합의할 점, 여기서는 '뺀다'로 정했다).
+--   어느 문구 때문에 클릭했는지 가를 수 없고, 남기면 두 그룹에 같은 사람이 섞인다.
+-- 노출 = 상품 카드의 문구가 화면에 보임(Frontend#96). 실험 키가 없거나 그룹이 A, B 가 아닌 기록은 센 수 없어 뺀다.
+CREATE OR REPLACE VIEW analytics.v_copy_events AS
+SELECT event_id, occurred_at, day, event_type, experiment_key, copy_group, copy_id, visitor_id, member_id, product_id, screen
+FROM analytics.v_behavior_events
+WHERE event_type IN ('COPY_IMPRESSION', 'COPY_CLICK') AND experiment_key != '' AND copy_group IN ('A', 'B')
+  AND (experiment_key, visitor_id) NOT IN
+  (
+      SELECT experiment_key, visitor_id
+      FROM analytics.v_behavior_events
+      WHERE event_type IN ('COPY_IMPRESSION', 'COPY_CLICK') AND experiment_key != '' AND copy_group IN ('A', 'B')
+      GROUP BY experiment_key, visitor_id
+      HAVING uniqExact(copy_group) > 1
+  );
+
+-- 문구 클릭 1건이 한 행이다. bought = 로그인한 클릭이고, 클릭 뒤 24시간 안에 같은 회원이 그 상품을 결제 성공했다(ADR 보조 지표).
+-- 상품 맞춤은 퍼널(v_funnel_people)과 같다. 상품 ID 가 있는 결제는 클릭한 상품과 같아야 하고, 상품 ID 가 없는 이전 결제는 회원만 맞으면 잇는다.
+-- 구매전환율 = bought 클릭 ÷ 로그인 클릭. 비로그인 클릭은 분모에서 뺀다(결제는 로그인해야 한다, 배너와 같다).
+--   한 결제가 그 앞 24시간 안의 같은 상품 클릭 여러 개를 모두 전환으로 만든다(클릭마다 따로 본다).
+CREATE OR REPLACE VIEW analytics.v_copy_clicks AS
+SELECT
+    c.event_id AS event_id, c.occurred_at AS occurred_at, c.day AS day, c.experiment_key AS experiment_key,
+    c.copy_group AS copy_group, c.copy_id AS copy_id, c.visitor_id AS visitor_id, c.member_id AS member_id, c.product_id AS product_id,
+    toUInt8(c.member_id != '' AND countIf(p.occurred_at >= c.occurred_at AND p.occurred_at < c.occurred_at + toIntervalHour(24)
+                                          AND (p.product_id = c.product_id OR p.product_id = 0)) > 0) AS bought
+FROM (SELECT * FROM analytics.v_copy_events WHERE event_type = 'COPY_CLICK') AS c
+LEFT JOIN analytics.v_payment_items AS p ON p.member_id = c.member_id AND c.member_id != ''
+GROUP BY c.event_id, c.occurred_at, c.day, c.experiment_key, c.copy_group, c.copy_id, c.visitor_id, c.member_id, c.product_id;
 
 -- 대조 ----------------------------------------------------------------------------------------
 
