@@ -82,3 +82,39 @@ tests:
       - eval_time: 10m
         alertname: PaymentUnresolvedWork
         exp_alerts: []
+
+  - name: 분석 적재 지연은 15분 넘게 남아 있을 때만 울리고, 다른 소비자 그룹은 대상이 아니다
+    interval: 1m
+    input_series:
+      # 20분 동안 3건이 남아 있다
+      - series: 'kafka_consumergroup_lag{consumergroup="clickhouse-analytics.commerce.payment-group.v1", topic="commerce.payment-group.v1", partition="0"}'
+        values: '3x20'
+      # 잠깐 밀렸다가 바로 따라잡는다
+      - series: 'kafka_consumergroup_lag{consumergroup="clickhouse-analytics.commerce.coupon-info.v1", topic="commerce.coupon-info.v1", partition="0"}'
+        values: '5 5 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
+      - series: 'kafka_consumergroup_current_offset{consumergroup="clickhouse-analytics.commerce.payment-group.v1", topic="commerce.payment-group.v1", partition="0"}'
+        values: '100x20'
+      - series: 'kafka_consumergroup_current_offset{consumergroup="clickhouse-analytics.commerce.coupon-info.v1", topic="commerce.coupon-info.v1", partition="0"}'
+        values: '10 10 15x18'
+      # 계속 들어오는 중이라 랙이 늘 2 지만 읽은 위치가 계속 움직인다. 울리지 않는다
+      - series: 'kafka_consumergroup_lag{consumergroup="clickhouse-analytics.commerce.refund.results.v1", topic="payment.refund.results.v1", partition="0"}'
+        values: '2x20'
+      - series: 'kafka_consumergroup_current_offset{consumergroup="clickhouse-analytics.commerce.refund.results.v1", topic="payment.refund.results.v1", partition="0"}'
+        values: '0+5x20'
+      # 서비스 소비자 그룹은 이 규칙 대상이 아니다
+      - series: 'kafka_consumergroup_lag{consumergroup="commercecore", topic="commerce.payment-group.v1", partition="0"}'
+        values: '50x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AnalyticsIngestLagging
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: AnalyticsIngestLagging
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              consumergroup: clickhouse-analytics.commerce.payment-group.v1
+              topic: commerce.payment-group.v1
+            exp_annotations:
+              summary: "분석 적재 지연 3건 (commerce.payment-group.v1)"
+              description: "ClickHouse 가 15분 넘게 이 토픽을 다 읽지 못했다. 비즈니스 대시보드 숫자가 늦다. ClickHouse 로그와 analytics.events_dlq, system.kafka_consumers 의 exceptions 를 본다."

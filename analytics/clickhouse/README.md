@@ -59,6 +59,8 @@ FROM system.kafka_consumers;                                              -- 소
 | `v_sales_daily` | 한국 날짜 하루. GMV, 주문 수, 환불액, 순매출, 객단가 | S2 |
 | `v_coupon_issues` | 쿠폰 발급 1건(회원, 쿠폰 쌍)과 사용 여부 | C2 |
 | `v_coupons` | 쿠폰 1개와 최신 이름 | C2 |
+| `v_ingest_status` | 토픽 1개. Kafka 위치로 센 원천 메시지, 저장, 누락, DLQ, 마지막 도착 | O1 |
+| `v_metric_reconcile` | 한국 날짜와 지표 1쌍. raw 고유 이벤트 수와 지표 뷰가 센 수, 차이 | O1 |
 
 **공통 규칙**
 - 날짜(`day`)는 발생 시각을 한국 시간 날짜로 바꾼 값이다. 시각은 UTC로 둔다.
@@ -85,6 +87,13 @@ FROM system.kafka_consumers;                                              -- 소
 INSERT INTO analytics.excluded_members (member_id, reason) VALUES ('<회원 ID>', '테스트 계정');
 ALTER TABLE analytics.excluded_members DELETE WHERE member_id = '<회원 ID>';
 ```
+
+**데이터 신선도 (O1)**
+- 비즈니스 대시보드 세 개 모두 아래에 `데이터 상태` 행이 있다. 마지막 반영 후 경과 시간(1시간 넘으면 노랑, 6시간 넘으면 빨강), 토픽별 누락, 지표별 원천 대조를 보여 준다.
+- 누락 = 최근 29일에 받은 것 중, 파티션마다 가장 작은 위치부터 가장 큰 위치 사이에서 raw와 DLQ 어디에도 없는 위치 수. 0이 아니면 적재가 메시지를 건너뛴 것이다. DLQ가 30일 뒤 지워지므로 29일로 자른다.
+- 토픽을 지우고 다시 만들면 위치가 0부터 다시 시작해 옛 raw와 섞인다. 그때는 raw도 함께 비운다.
+- 아직 읽지 않은 최신 메시지(소비 지연)는 ClickHouse 안에서는 보이지 않는다. Prometheus 알림 `AnalyticsIngestLagging`(소비자 그룹 `clickhouse-analytics.<토픽>` 랙이 15분 넘게 남음)으로 본다.
+- 원천 대조의 차이는 제외 계정이다. 쿠폰 발급은 같은 회원이 같은 쿠폰을 다시 받은 건도 차이에 들어간다.
 
 ## Grafana에서 보기
 

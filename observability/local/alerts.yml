@@ -61,6 +61,21 @@ groups:
           summary: "{{ $labels.consumergroup }} 랙 {{ $value | humanize }} ({{ $labels.topic }})"
           description: "소비자 그룹이 5분 넘게 1,000건 이상 밀려 있다. 소비 Pod 수가 maxReplicaCount 에 닿았는지, 토픽 파티션 수가 상한인지 확인한다."
 
+      - alert: AnalyticsIngestLagging
+        # ClickHouse 분석 적재(소비자 그룹 clickhouse-analytics.<토픽>)는 건수가 적어 위 1,000건 기준에 닿지 않는다.
+        # 15분 넘게 한 건이라도 남아 있으면 비즈니스 대시보드 숫자가 늦게 반영되고 있는 것이다.
+        # 계속 들어오는 중이면 순간 랙은 늘 1 이상일 수 있다. 15분 동안 읽은 위치가 전혀 안 움직였을 때만 울린다.
+        expr: |
+          sum by (consumergroup, topic) (kafka_consumergroup_lag{consumergroup=~"clickhouse-analytics\\..+"}) > 0
+          and
+          sum by (consumergroup, topic) (delta(kafka_consumergroup_current_offset{consumergroup=~"clickhouse-analytics\\..+"}[15m])) == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "분석 적재 지연 {{ $value | humanize }}건 ({{ $labels.topic }})"
+          description: "ClickHouse 가 15분 넘게 이 토픽을 다 읽지 못했다. 비즈니스 대시보드 숫자가 늦다. ClickHouse 로그와 analytics.events_dlq, system.kafka_consumers 의 exceptions 를 본다."
+
       - alert: KafkaDown
         expr: up{job="infrastructure", instance=~"kafka-exporter.*"} == 0 or kafka_brokers < 1
         for: 2m

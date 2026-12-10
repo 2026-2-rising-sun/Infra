@@ -115,7 +115,8 @@ def metric_views():
 
 class MetricViewTest(unittest.TestCase):
     def test_expected_views_exist(self):
-        self.assertEqual(set(metric_views()), {'v_payments', 'v_refunds', 'v_refunds_by_order', 'v_sales_daily', 'v_coupon_issues', 'v_coupons'})
+        self.assertEqual(set(metric_views()), {'v_payments', 'v_refunds', 'v_refunds_by_order', 'v_sales_daily', 'v_coupon_issues', 'v_coupons',
+                                              'v_ingest_status', 'v_metric_reconcile'})
 
     def test_raw_events_are_counted_once(self):
         # Kafka 엔진은 최소 한 번 전달이다. 이벤트 행을 raw 에서 바로 읽는 뷰는 event_id 로 한 번만 센다.
@@ -134,6 +135,19 @@ class MetricViewTest(unittest.TestCase):
     def test_days_are_korean_dates(self):
         for name in ['v_payments', 'v_refunds', 'v_coupon_issues']:
             self.assertIn("'Asia/Seoul')", metric_views()[name], name)
+
+    def test_ingest_status_counts_dlq_as_stored_and_offsets_once(self):
+        # DLQ 로 간 메시지는 누락이 아니다. 같은 위치가 두 번 들어와도 한 번으로 센다.
+        view = metric_views()['v_ingest_status']
+        self.assertIn('FROM analytics.events_dlq', view)
+        self.assertIn('uniqExact(offset) AS stored', view)
+        self.assertIn('GROUP BY topic, partition', view)
+
+    def test_reconcile_compares_raw_events_with_metric_views(self):
+        view = metric_views()['v_metric_reconcile']
+        self.assertIn('GROUP BY event_id, occurred_at', view)
+        for name in ['v_payments', 'v_refunds', 'v_coupon_issues']:
+            self.assertIn(f'FROM analytics.{name}', view, name)
 
     def test_views_are_plain_views_and_rerunnable(self):
         # 일반 뷰라 늦게 온 기록이 다음 조회에 바로 들어간다. 저장하는 뷰를 만들면 다시 계산 규칙이 따로 필요하다.
