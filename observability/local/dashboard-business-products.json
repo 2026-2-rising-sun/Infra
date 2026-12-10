@@ -1,0 +1,833 @@
+{
+  "uid": "business-products",
+  "title": "09 상품군 성과",
+  "description": "상품군 성과(P0). 카테고리, 상품, 가격대, 판매자별 매출을 직전 기간과 비교하고 급상승, 급하락을 본다.",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "5m",
+  "time": {
+    "from": "now-6d/d",
+    "to": "now/d"
+  },
+  "timezone": "Asia/Seoul",
+  "tags": [
+    "shoppinglive",
+    "local",
+    "business"
+  ],
+  "links": [
+    {
+      "title": "비즈니스 지표",
+      "type": "dashboards",
+      "tags": [
+        "business"
+      ],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "type": "custom",
+        "name": "group_by",
+        "label": "기준",
+        "query": "카테고리 : category,상품 : product_name,가격대 : price_band,판매자 : seller_id",
+        "current": {
+          "text": "카테고리",
+          "value": "category"
+        },
+        "options": [],
+        "multi": false,
+        "includeAll": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "상품군 매출",
+      "description": "선택 기간 결제 성공 금액을 주문 줄로 나눈 합. 합계는 매출 상세의 GMV와 같다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간(자동 계산). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT if(countIf(day >= d0) = 0, NULL, sumIf(revenue, day >= d0)) AS `상품군 매출`, if(countIf(day < d0) = 0, NULL, sumIf(revenue, day < d0)) AS `직전 기간`, round(100 * (`상품군 매출` - `직전 기간`) / nullIf(abs(`직전 기간`), 0), 1) AS `직전 대비 %` FROM analytics.v_payment_items WHERE day >= d0 - n AND day <= d1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyKRW",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "데이터 없음"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 2,
+      "title": "판매 수량",
+      "description": "선택 기간 결제된 주문 줄의 수량 합. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간(자동 계산). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT if(countIf(day >= d0) = 0, NULL, sumIf(quantity, day >= d0)) AS `판매 수량`, if(countIf(day < d0) = 0, NULL, sumIf(quantity, day < d0)) AS `직전 기간`, round(100 * (`판매 수량` - `직전 기간`) / nullIf(abs(`직전 기간`), 0), 1) AS `직전 대비 %` FROM analytics.v_payment_items WHERE day >= d0 - n AND day <= d1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: 개",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "데이터 없음"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 3,
+      "title": "팔린 상품 수",
+      "description": "선택 기간 한 번 이상 결제된 상품 수. 상품 ID가 없는 이전 결제는 하나로 센다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간(자동 계산). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT if(countIf(day >= d0) = 0, NULL, uniqExactIf(product_id, day >= d0)) AS `팔린 상품 수`, if(countIf(day < d0) = 0, NULL, uniqExactIf(product_id, day < d0)) AS `직전 기간`, round(100 * (`팔린 상품 수` - `직전 기간`) / nullIf(abs(`직전 기간`), 0), 1) AS `직전 대비 %` FROM analytics.v_payment_items WHERE day >= d0 - n AND day <= d1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: 개",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "데이터 없음"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 4,
+      "title": "기준별 성과",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 16,
+        "h": 11
+      },
+      "description": "위 '기준'에서 카테고리, 상품, 가격대, 판매자를 고른다. 주문 수는 결제 묶음 수(한 결제에 여러 상품이면 1건). 매출 비중의 분모는 이번 기간 전체 매출. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT g AS `${group_by:text}`, cur AS `매출`, orders AS `주문 수`, qty AS `수량`, round(100 * cur / nullIf(sum(cur) OVER (), 0), 1) AS `매출 비중 %`, prev AS `직전 기간 매출`, round(100 * (cur - prev) / nullIf(prev, 0), 1) AS `직전 대비 %`, multiIf(prev = 0 AND cur > 0, '새로 팔림', cur >= 100000 AND prev > 0 AND cur >= prev * 1.5, '급상승', prev >= 100000 AND cur <= prev * 0.5, '급하락', '-') AS `변화` FROM (SELECT toString(${group_by}) AS g, sumIf(revenue, day >= d0) AS cur, sumIf(revenue, day < d0) AS prev, uniqExactIf(group_number, day >= d0) AS orders, sumIf(quantity, day >= d0) AS qty FROM analytics.v_payment_items WHERE day >= d0 - n AND day <= d1 GROUP BY g) WHERE cur > 0 OR prev > 0 ORDER BY cur DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "매출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간 매출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "주문 수"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "수량"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 개"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "매출 비중 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "변화"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "급상승": {
+                        "color": "green",
+                        "index": 0,
+                        "text": "급상승"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "급하락": {
+                        "color": "red",
+                        "index": 0,
+                        "text": "급하락"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "새로 팔림": {
+                        "color": "blue",
+                        "index": 0,
+                        "text": "새로 팔림"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 5,
+      "title": "급상승과 급하락 기준",
+      "type": "text",
+      "gridPos": {
+        "x": 16,
+        "y": 5,
+        "w": 8,
+        "h": 11
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "| 표시 | 기준 |\n|---|---|\n| 급상승 | 직전 대비 **+50% 이상**이고 이번 매출 **10만 원 이상** |\n| 급하락 | 직전 대비 **-50% 이하**이고 직전 매출 **10만 원 이상** |\n| 새로 팔림 | 직전 기간 매출 0원, 이번 기간 매출 있음 |\n\n- 직전 기간은 선택 기간과 같은 길이로 자동 계산한다. 7일을 고르면 그 앞 7일이다.\n- 매출이 작은 항목은 조금만 바뀌어도 비율이 크게 흔들려서 10만 원 기준을 둔다.\n- 가격대는 결제 시점 단가(할인 나누기 전) 기준이다. 1만 미만, 1만~3만, 3만~5만, 5만~10만, 10만 원 이상.\n- 상품 ID가 없는 이전 결제는 '알 수 없음', 상품 정보가 아직 없는 상품은 '미분류'로 묶는다."
+      }
+    },
+    {
+      "id": 6,
+      "title": "기준별 매출 상위 10 (이번 기간 vs 직전 기간)",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 9
+      },
+      "description": "이번 기간 매출이 큰 순서 10개. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT toString(${group_by}) AS g, sumIf(revenue, day >= d0) AS `이번 기간`, sumIf(revenue, day < d0) AS `직전 기간` FROM analytics.v_payment_items WHERE day >= d0 - n AND day <= d1 GROUP BY g ORDER BY `이번 기간` DESC LIMIT 10"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyKRW",
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "gray"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "g",
+        "orientation": "horizontal",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        },
+        "showValue": "never"
+      }
+    },
+    {
+      "id": 7,
+      "title": "일별 매출 추이 (상위 5개)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 9
+      },
+      "description": "선택 기간 매출 상위 5개 항목의 한국 날짜별 매출. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT toDateTime(day, 'Asia/Seoul') AS time, toString(${group_by}) AS g, sum(revenue) AS `매출` FROM analytics.v_payment_items WHERE day >= d0 AND day <= d1 AND toString(${group_by}) IN (SELECT toString(${group_by}) FROM analytics.v_payment_items WHERE day >= d0 AND day <= d1 GROUP BY toString(${group_by}) ORDER BY sum(revenue) DESC LIMIT 5) GROUP BY time, g ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyKRW",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 100,
+      "type": "row",
+      "title": "데이터 상태",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 101,
+      "title": "마지막 반영 후",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 6,
+        "h": 6
+      },
+      "description": "분석 저장소에 마지막으로 들어온 이벤트(commerce.payment-group.v1)가 지금부터 얼마나 지났는지. 1시간을 넘으면 노란색, 6시간을 넘으면 빨간색이다. 조용한 시간에도 늘어난다. 소비가 실제로 밀렸는지는 Kafka 랙 알림(AnalyticsIngestLagging)과 03 인프라 대시보드의 컨슈머 랙에서 본다(소비자 그룹 clickhouse-analytics.<토픽>).",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT dateDiff('second', max(received_at), now64(3, 'UTC')) AS `경과` FROM analytics.events_raw WHERE topic IN ('commerce.catalog.snapshots.v1', 'commerce.payment-group.v1') HAVING count() > 0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dtdurations",
+          "noValue": "데이터 없음",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 3600
+              },
+              {
+                "color": "red",
+                "value": 21600
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 102,
+      "title": "원천 토픽과 raw 대조 (최근 29일)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 26,
+        "w": 18,
+        "h": 6
+      },
+      "description": "최근 29일에 받은 건수다(DLQ 보관 30일에 맞춤). 원천 메시지는 Kafka 위치(오프셋)로 센 수이고, 그 위치가 raw 와 DLQ 어디에도 없으면 누락이다. 누락이 0 이 아니면 적재가 메시지를 건너뛴 것이다. 아직 읽지 않은 최신 메시지는 여기 안 보인다. 조용한 시간에도 늘어난다. 소비가 실제로 밀렸는지는 Kafka 랙 알림(AnalyticsIngestLagging)과 03 인프라 대시보드의 컨슈머 랙에서 본다(소비자 그룹 clickhouse-analytics.<토픽>).",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT topic AS `토픽`, source_messages AS `원천 메시지`, stored_messages AS `저장`, missing_messages AS `누락`, dlq_messages AS `DLQ`, toUnixTimestamp64Milli(last_received_at) AS `마지막 도착`, toUnixTimestamp64Milli(last_occurred_at) AS `마지막 발생` FROM analytics.v_ingest_status WHERE topic IN ('commerce.catalog.snapshots.v1', 'commerce.payment-group.v1') ORDER BY topic"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "토픽"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "누락"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "마지막 도착"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "마지막 발생"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 103,
+      "title": "원천 이벤트와 지표 반영 대조",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 24,
+        "h": 5
+      },
+      "description": "선택한 기간(발생일, 한국 날짜)의 건수다. 원천 이벤트는 raw 의 고유 이벤트 수, 지표 반영은 위 카드가 센 건수다. 차이는 제외 계정(analytics.excluded_members)이고, 쿠폰 발급은 같은 회원이 같은 쿠폰을 다시 받은 건도 차이에 들어간다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT metric AS `지표`, sum(source_events) AS `원천 이벤트`, sum(metric_events) AS `지표 반영`, sum(gap) AS `차이` FROM analytics.v_metric_reconcile WHERE day >= d0 AND day <= d1 AND metric IN ('결제 성공', '환불 완료') GROUP BY metric ORDER BY metric"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: 건",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
