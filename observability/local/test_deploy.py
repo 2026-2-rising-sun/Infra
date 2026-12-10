@@ -104,3 +104,43 @@ class ClickHouseReaderTest(unittest.TestCase):
     def test_rejects_password_that_could_break_sql(self):
         with self.assertRaises(SystemExit):
             self.call(secret=base64.b64encode(b"a'b"))
+
+
+class BusinessDashboardTest(unittest.TestCase):
+    """비즈니스 지표 대시보드(개요, 매출 상세, 쿠폰 상세)의 정적 규칙."""
+
+    def setUp(self):
+        self.dashboards = {p.name: json.loads(p.read_text()) for p in Path(__file__).parent.glob("dashboard-business*.json")}
+        self.uids = {d["uid"] for p in Path(__file__).parent.glob("dashboard-*.json") for d in [json.loads(p.read_text())]}
+
+    def panels(self):
+        return [p for d in self.dashboards.values() for p in d["panels"]]
+
+    def test_overview_and_details_exist(self):
+        self.assertEqual({d["uid"] for d in self.dashboards.values()}, {"business", "business-sales"})
+
+    def test_queries_read_clickhouse_only(self):
+        for p in self.panels():
+            for t in p.get("targets", []):
+                self.assertEqual(t["datasource"]["uid"], "clickhouse", p["title"])
+
+    def test_metric_queries_drop_duplicate_events(self):
+        # Kafka 엔진은 최소 한 번 전달이라 지표는 event_id 로 한 번만 센다. 적재 상태 패널(도착 건수)은 예외.
+        for p in self.panels():
+            for t in p.get("targets", []):
+                sql = t["rawSql"]
+                if "analytics.events_raw" in sql and "payload" in sql:
+                    self.assertIn("LIMIT 1 BY event_id", sql, p["title"])
+
+    def test_titles_have_no_middle_dot(self):
+        for d in self.dashboards.values():
+            self.assertNotIn("·", d["title"])
+            for p in d["panels"]:
+                self.assertNotIn("·", p["title"])
+
+    def test_card_links_point_to_existing_dashboards_and_keep_time(self):
+        links = [link["url"] for p in self.panels() for link in p.get("links", [])]
+        self.assertTrue(links)
+        for url in links:
+            self.assertIn(url.split("/d/")[1].split("?")[0], self.uids)
+            self.assertIn("${__url_time_range}", url)
