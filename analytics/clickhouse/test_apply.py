@@ -118,7 +118,8 @@ class MetricViewTest(unittest.TestCase):
         self.assertEqual(set(metric_views()), {'v_payments', 'v_refunds', 'v_refunds_by_order', 'v_sales_daily', 'v_coupon_issues', 'v_coupons',
                                               'v_ingest_status', 'v_metric_reconcile', 'v_products', 'v_skus', 'v_payment_items',
                                               'v_behavior_events', 'v_visitor_members', 'v_funnel_people', 'v_funnel_daily',
-                                              'v_payment_attempts', 'v_refund_items', 'v_member_first_payment'})
+                                              'v_payment_attempts', 'v_refund_items', 'v_member_first_payment',
+                                              'v_banner_events', 'v_banner_clicks'})
 
     def test_raw_events_are_counted_once(self):
         # Kafka 엔진은 최소 한 번 전달이다. 이벤트 행을 raw 에서 바로 읽는 뷰는 event_id 로 한 번만 센다.
@@ -201,6 +202,14 @@ class MetricViewTest(unittest.TestCase):
         refund = views['v_refund_items']
         self.assertIn('sum(share) OVER (PARTITION BY event_id)', refund)  # 나눈 합계가 환불액과 같다
         self.assertIn('i.day AS order_day', refund)
+
+    def test_banner_clicks_follow_poc_definition(self):
+        views = metric_views()
+        events = views['v_banner_events']
+        self.assertIn("intDiv(position + 1, 2)", events)  # 기획전 한 페이지 2장
+        clicks = views['v_banner_clicks']
+        self.assertIn("c.member_id != '' AND countIf(", clicks)  # 비로그인 클릭은 전환이 아니다
+        self.assertIn('c.occurred_at + toIntervalHour(24)', clicks)
 
     def test_views_only_read_views_defined_above(self):
         # 새 ClickHouse 에 처음 적용하면 뒤에서 만드는 뷰를 읽는 뷰는 실패한다(다시 적용할 때는 이미 있어서 통과해 버린다).
