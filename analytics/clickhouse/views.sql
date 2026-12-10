@@ -192,19 +192,21 @@ SELECT day, metric, sum(src) AS source_events, sum(used) AS metric_events, sourc
 FROM
 (
     SELECT toDate(occurred_at, 'Asia/Seoul') AS day,
-           multiIf(event_type = 'PaymentSucceeded', '결제 성공', event_type = 'RefundCompleted', '환불 완료', '쿠폰 발급') AS metric,
+           multiIf(event_type = 'PaymentSucceeded', '결제 성공', event_type = 'RefundCompleted', '환불 완료', topic = 'catalog.behavior.v1', '행동 기록', '쿠폰 발급') AS metric,
            1 AS src, 0 AS used
     FROM
     (
-        SELECT event_id, occurred_at, event_type
+        SELECT event_id, occurred_at, event_type, topic
         FROM analytics.events_raw
         WHERE (topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted'))
            OR (topic = 'commerce.coupon-info.v1' AND event_type = 'CouponIssued')
-        GROUP BY event_id, occurred_at, event_type
+           OR topic = 'catalog.behavior.v1'
+        GROUP BY event_id, occurred_at, event_type, topic
     )
     UNION ALL SELECT day, '결제 성공', 0, 1 FROM analytics.v_payments
     UNION ALL SELECT day, '환불 완료', 0, 1 FROM analytics.v_refunds
     UNION ALL SELECT day, '쿠폰 발급', 0, 1 FROM analytics.v_coupon_issues
+    UNION ALL SELECT day, '행동 기록', 0, 1 FROM analytics.v_behavior_events
 )
 GROUP BY day, metric;
 
