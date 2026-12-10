@@ -413,6 +413,89 @@ SELECT
 FROM analytics.v_funnel_people
 GROUP BY day;
 
+-- O2 결제와 환불 -----------------------------------------------------------------------------
+
+-- 결제 묶음 1개가 한 행이다. day 는 묶음이 만들어진 날(PaymentGroupCreated)이다.
+-- 결과는 묶음의 마지막 결과 이벤트로 정한다. 승인 거절(DECLINED)은 같은 묶음에서 다시 결제하므로 이벤트가 없다(Backend#418).
+--   성공: PaymentSucceeded. 결제 실패: PaymentFailed(failureCode REJECTED 거절, TIMEOUT 시간 초과).
+--   구매자 취소: OrderCancelled. 만료: OrderExpired(결제하지 않고 기한이 지남).
+--   결과 불명: 결과 이벤트 없이 만료 시각(expiresAt)에서 10분(승인 처리 기한 600초)이 지났다.
+--   진행 중: 아직 만료 시각 + 10분 전이다. 결제 성공률의 분모에서 뺀다.
+CREATE OR REPLACE VIEW analytics.v_payment_attempts AS
+SELECT
+    group_number,
+    toDate(created_at, 'Asia/Seoul') AS day,
+    created_at,
+    member_id,
+    amount,
+    multiIf(
+        has(types, 'PaymentSucceeded'), '성공',
+        has(types, 'PaymentFailed') AND failure_code = 'TIMEOUT', '결제 실패(시간 초과)',
+        has(types, 'PaymentFailed'), '결제 실패(거절)',
+        has(types, 'OrderCancelled'), '구매자 취소',
+        has(types, 'OrderExpired'), '만료',
+        expires_at + toIntervalMinute(10) < now64(3, 'UTC'), '결과 불명',
+        '진행 중') AS outcome
+FROM
+(
+    SELECT
+        aggregate_id AS group_number,
+        minIf(occurred_at, event_type = 'PaymentGroupCreated') AS created_at,
+        anyIf(JSONExtractString(message, 'payload', 'memberId'), event_type = 'PaymentGroupCreated') AS member_id,
+        anyIf(arraySum(arrayMap(o -> JSONExtractInt(o, 'amount'), JSONExtractArrayRaw(message, 'payload', 'orders'))),
+              event_type = 'PaymentGroupCreated') AS amount,
+        parseDateTime64BestEffortOrZero(anyIf(JSONExtractString(message, 'payload', 'expiresAt'), event_type = 'PaymentGroupCreated'), 3, 'UTC') AS expires_at,
+        groupUniqArray(event_type) AS types,
+        anyIf(JSONExtractString(message, 'payload', 'failureCode'), event_type = 'PaymentFailed') AS failure_code,
+        countIf(event_type = 'PaymentGroupCreated') AS created
+    FROM
+    (
+        SELECT event_id, occurred_at, event_type, any(aggregate_id) AS aggregate_id, any(message) AS message
+        FROM analytics.events_raw
+        WHERE topic = 'commerce.payment-group.v1'
+          AND event_type IN ('PaymentGroupCreated', 'PaymentSucceeded', 'PaymentFailed', 'OrderCancelled', 'OrderExpired')
+        GROUP BY event_id, occurred_at, event_type
+    )
+    GROUP BY aggregate_id
+    HAVING created > 0
+)
+WHERE member_id NOT IN (SELECT member_id FROM analytics.excluded_members);
+
+-- 환불 1건을 결제의 주문 줄로 나눈 값. 한 행 = (환불, 주문 줄).
+-- RefundCompleted 는 어느 줄을 환불했는지 싣지 않는다(orders 는 묶음 전체). 그래서 환불액을 줄 매출(revenue) 비율로 나눈다.
+-- 나머지 원 단위는 첫 줄에 붙여, 묶어도 합계가 환불액과 같다.
+-- order_day 는 원 결제의 날이다. 카테고리, 상품별 환불률은 결제 코호트(결제한 날 기준)로 센다.
+CREATE OR REPLACE VIEW analytics.v_refund_items AS
+SELECT
+    event_id, day, order_day, group_number, line_no, product_id, product_name, category,
+    share + if(line_no = 1, refunded_amount - sum(share) OVER (PARTITION BY event_id), 0) AS refund
+FROM
+(
+    SELECT
+        r.event_id AS event_id,
+        r.day AS day,
+        i.day AS order_day,
+        r.group_number AS group_number,
+        r.refunded_amount AS refunded_amount,
+        i.line_no AS line_no,
+        i.product_id AS product_id,
+        i.product_name AS product_name,
+        i.category AS category,
+        sum(i.revenue) OVER (PARTITION BY r.event_id) AS paid,
+        if(paid = 0, 0, intDiv(r.refunded_amount * i.revenue, paid)) AS share
+    FROM analytics.v_refunds AS r
+    INNER JOIN analytics.v_payment_items AS i ON i.group_number = r.group_number
+);
+
+-- O3 고객 ------------------------------------------------------------------------------------
+
+-- 회원별 첫 결제일. raw 에 남은 결제 중 가장 이른 날이다(raw 보관 이전 결제는 모른다).
+-- 신규 고객: 기간 안에 결제했고 첫 결제일이 기간 안이다. 재구매 고객: 기간 안에 결제했고 첫 결제일이 기간 전이다.
+CREATE OR REPLACE VIEW analytics.v_member_first_payment AS
+SELECT member_id, min(day) AS first_day
+FROM analytics.v_payments
+GROUP BY member_id;
+
 -- 대조 ----------------------------------------------------------------------------------------
 
 -- 다른 지표 뷰를 모두 읽으므로 파일 맨 끝에 둔다(새 ClickHouse 에 처음 적용할 때 앞에서 만든 뷰만 쓸 수 있다).

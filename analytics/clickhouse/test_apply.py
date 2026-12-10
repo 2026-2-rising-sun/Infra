@@ -117,7 +117,8 @@ class MetricViewTest(unittest.TestCase):
     def test_expected_views_exist(self):
         self.assertEqual(set(metric_views()), {'v_payments', 'v_refunds', 'v_refunds_by_order', 'v_sales_daily', 'v_coupon_issues', 'v_coupons',
                                               'v_ingest_status', 'v_metric_reconcile', 'v_products', 'v_skus', 'v_payment_items',
-                                              'v_behavior_events', 'v_visitor_members', 'v_funnel_people', 'v_funnel_daily'})
+                                              'v_behavior_events', 'v_visitor_members', 'v_funnel_people', 'v_funnel_daily',
+                                              'v_payment_attempts', 'v_refund_items', 'v_member_first_payment'})
 
     def test_raw_events_are_counted_once(self):
         # Kafka 엔진은 최소 한 번 전달이다. 이벤트 행을 raw 에서 바로 읽는 뷰는 event_id 로 한 번만 센다.
@@ -188,6 +189,18 @@ class MetricViewTest(unittest.TestCase):
         daily = views['v_funnel_daily']
         self.assertIn('uniqExactIf(person, visited)', daily)
         self.assertIn('nullIf(visitors, 0)', daily)
+
+    def test_payment_attempts_classify_each_group_once(self):
+        views = metric_views()
+        attempts = views['v_payment_attempts']
+        self.assertIn('GROUP BY aggregate_id', attempts)  # 결제 묶음 1개가 1행
+        self.assertIn('GROUP BY event_id, occurred_at', attempts)
+        self.assertIn("expires_at + toIntervalMinute(10) < now64(3, 'UTC'), '결과 불명'", attempts)
+        self.assertIn("'진행 중'", attempts)
+        self.assertIn('analytics.excluded_members', attempts)
+        refund = views['v_refund_items']
+        self.assertIn('sum(share) OVER (PARTITION BY event_id)', refund)  # 나눈 합계가 환불액과 같다
+        self.assertIn('i.day AS order_day', refund)
 
     def test_views_only_read_views_defined_above(self):
         # 새 ClickHouse 에 처음 적용하면 뒤에서 만드는 뷰를 읽는 뷰는 실패한다(다시 적용할 때는 이미 있어서 통과해 버린다).
