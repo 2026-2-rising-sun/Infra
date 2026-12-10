@@ -1,3 +1,8 @@
 # ClickHouse raw 로 적재할 Kafka 토픽. 한 줄에 하나, # 뒤는 주석.
 # 줄을 추가하고 `python3 analytics/clickhouse/apply.py --apply` 를 다시 실행하면 그 토픽만 새로 붙는다.
 # 토픽을 붙이는 작업은 각 지표 태스크가 한다: S1 결제·환불, C1 쿠폰, P1 상품, L6 행동 로그.
+
+# S1 매출: 결제 묶음의 생성·성공·실패·취소·만료·환불 완료(구매자 ID, 금액, 상품 ID, 수량, 쿠폰 ID, 할인액 포함)
+commerce.payment-group.v1
+# S1 매출: Payment 의 환불 실행 결과(성공·실패·금액 불일치 등)
+payment.refund.results.v1
