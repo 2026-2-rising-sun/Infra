@@ -263,3 +263,72 @@ FROM
 )
 WHERE sku_id > 0
 GROUP BY sku_id;
+
+-- P2 결제 × 상품 -------------------------------------------------------------------------------
+
+-- 결제 성공 1건의 주문 줄 하나가 한 행이다. 카테고리, 상품, 가격대별 매출을 여기서 센다.
+-- 매출(revenue)은 결제 금액(paidAmount)을 줄 금액(orders[].amount) 비율로 나눈 값이다. 나머지 원 단위는 첫 줄에 붙인다.
+-- 그래서 어떤 기준으로 묶어도 revenue 합계는 v_payments 의 paid_amount 합계(GMV)와 같다.
+-- 결제 시점 단가(unit_price) = 줄 금액 ÷ 수량. 현재 판매가(v_skus.current_price)를 쓰지 않는다.
+-- 상품 ID 가 없는 이전 결제는 '알 수 없음', 상품 정보를 아직 받지 못한 상품은 '미분류'로 묶는다(빠뜨리지 않는다).
+-- 수량이 없는 이전 형식은 1로 본다(Backend 계약).
+CREATE OR REPLACE VIEW analytics.v_payment_items AS
+SELECT
+    l.event_id AS event_id,
+    l.occurred_at AS occurred_at,
+    l.day AS day,
+    l.group_number AS group_number,
+    l.member_id AS member_id,
+    l.coupon_group AS coupon_group,
+    l.line_no AS line_no,
+    l.product_id AS product_id,
+    l.quantity AS quantity,
+    l.line_amount AS line_amount,
+    l.revenue AS revenue,
+    intDiv(l.line_amount, l.quantity) AS unit_price,
+    multiIf(l.product_id = 0, '알 수 없음', p.category = '', '미분류', p.category) AS category,
+    if(p.name = '', l.product_name, p.name) AS product_name,
+    p.seller_id AS seller_id,
+    multiIf(unit_price < 10000, 1, unit_price < 30000, 2, unit_price < 50000, 3, unit_price < 100000, 4, 5) AS price_band_order,
+    ['1만 원 미만', '1만~3만 원', '3만~5만 원', '5만~10만 원', '10만 원 이상'][price_band_order] AS price_band
+FROM
+(
+    SELECT
+        event_id, occurred_at, day, group_number, member_id, coupon_group,
+        line_no,
+        JSONExtractUInt(line, 'productId') AS product_id,
+        JSONExtractString(line, 'productName') AS product_name,
+        greatest(JSONExtractUInt(line, 'quantity'), 1) AS quantity,
+        JSONExtractInt(line, 'amount') AS line_amount,
+        share + if(line_no = 1, paid_amount - arraySum(shares), 0) AS revenue
+    FROM
+    (
+        SELECT
+            *,
+            arrayMap(o -> JSONExtractInt(o, 'amount'), orders) AS amounts,
+            arraySum(amounts) AS total,
+            arrayMap(a -> if(total = 0, 0, intDiv(paid_amount * a, total)), amounts) AS shares
+        FROM
+        (
+            SELECT
+                event_id,
+                occurred_at,
+                toDate(occurred_at, 'Asia/Seoul') AS day,
+                aggregate_id AS group_number,
+                JSONExtractString(message, 'payload', 'memberId') AS member_id,
+                JSONExtractInt(message, 'payload', 'paidAmount') AS paid_amount,
+                if(JSONExtractString(message, 'payload', 'couponId') = '', '쿠폰 없음', '쿠폰 사용') AS coupon_group,
+                JSONExtractArrayRaw(message, 'payload', 'orders') AS orders
+            FROM
+            (
+                SELECT event_id, occurred_at, any(aggregate_id) AS aggregate_id, any(message) AS message
+                FROM analytics.events_raw
+                WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded'
+                GROUP BY event_id, occurred_at
+            )
+            WHERE member_id NOT IN (SELECT member_id FROM analytics.excluded_members)
+        )
+    )
+    ARRAY JOIN orders AS line, shares AS share, arrayEnumerate(orders) AS line_no
+) AS l
+LEFT JOIN analytics.v_products AS p ON p.product_id = l.product_id;
