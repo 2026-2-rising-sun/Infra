@@ -40,7 +40,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 8,
+        "w": 12,
         "h": 8
       },
       "description": "수분결, 코지홈 브랜드 광고가 상단(추천 상품 아래)과 하단(Today's Brand 아래)에 걸렸을 때를 비교한다. 두 배너는 매주 월요일 자리를 맞바꿔 브랜드 차이가 섞이지 않는다. 클릭률 = 클릭 ÷ 노출(절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번). 클릭 후 구매 전환율 = 로그인 클릭 중 24시간 안에 같은 회원의 결제 성공이 있는 클릭의 비율. 비로그인 클릭은 분모에서 뺀다. 한 주문이 앞 24시간 안의 여러 클릭을 모두 전환으로 만든다(팀원 PoC 정의). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
@@ -54,7 +54,7 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT place AS `위치`, `클릭률 %`, `클릭 후 구매 전환율 %` FROM (SELECT place, any(slot) AS s, any(page) AS p, countIf(t = 'i') AS `노출`, countIf(t = 'c') AS `클릭`, round(100 * `클릭` / nullIf(`노출`, 0), 2) AS `클릭률 %`, countIf(t = 'c' AND member_id != '') AS `로그인 클릭`, countIf(t = 'c' AND bought = 1) AS `구매로 이어진 클릭`, round(100 * `구매로 이어진 클릭` / nullIf(`로그인 클릭`, 0), 1) AS `클릭 후 구매 전환율 %` FROM (SELECT 'i' AS t, day, banner_id, slot, page, place, member_id, toUInt8(0) AS bought FROM analytics.v_banner_events WHERE event_type = 'BANNER_IMPRESSION' AND day >= d0 AND day <= d1 AND slot IN ('HOME_BRAND_TOP', 'HOME_BRAND_BOTTOM') UNION ALL SELECT 'c', day, banner_id, slot, page, place, member_id, bought FROM analytics.v_banner_clicks WHERE day >= d0 AND day <= d1 AND slot IN ('HOME_BRAND_TOP', 'HOME_BRAND_BOTTOM')) GROUP BY place) ORDER BY s"
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT place AS `위치`, `클릭률 %`, `클릭 후 구매 전환율 %` FROM (SELECT place, any(slot) AS s, any(page) AS p, countIf(t = 'i') AS `노출`, countIf(t = 'c') AS `클릭`, round(100 * `클릭` / nullIf(`노출`, 0), 2) AS `클릭률 %`, countIf(t = 'c' AND member_id != '') AS `로그인 클릭`, countIf(t = 'c' AND bought = 1) AS `구매로 이어진 클릭`, round(100 * `구매로 이어진 클릭` / nullIf(`로그인 클릭`, 0), 1) AS `클릭 후 구매 전환율 %` FROM (SELECT 'i' AS t, day, banner_id, slot, page, place, member_id, toUInt8(0) AS bought FROM analytics.v_banner_events WHERE event_type = 'BANNER_IMPRESSION' AND day >= d0 AND day <= d1 AND slot IN ('HOME_BRAND_TOP', 'HOME_BRAND_BOTTOM') UNION ALL SELECT 'c', day, banner_id, slot, page, place, member_id, bought FROM analytics.v_banner_clicks WHERE day >= d0 AND day <= d1 AND slot IN ('HOME_BRAND_TOP', 'HOME_BRAND_BOTTOM')) GROUP BY place) ORDER BY s = 'HOME_BRAND_BOTTOM'"
         }
       ],
       "fieldConfig": {
@@ -130,9 +130,9 @@
         "uid": "clickhouse"
       },
       "gridPos": {
-        "x": 8,
+        "x": 12,
         "y": 0,
-        "w": 8,
+        "w": 12,
         "h": 8
       },
       "description": "한국 날짜별 자리별 클릭률. 주마다 걸린 브랜드가 바뀌어도 상단, 하단 차이가 유지되는지 본다. 노출이 0인 날은 비어 있다. 클릭률 = 클릭 ÷ 노출(절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
@@ -183,10 +183,10 @@
         "uid": "clickhouse"
       },
       "gridPos": {
-        "x": 16,
-        "y": 0,
-        "w": 8,
-        "h": 8
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 7
       },
       "description": "브랜드마다 상단, 하단에 걸린 날의 노출, 클릭, 전환. 위치 효과와 브랜드 효과를 나눠 본다. 브랜드 광고는 배너 ID(홈 배너 API)로 표시한다. 클릭률 = 클릭 ÷ 노출(절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번). 클릭 후 구매 전환율 = 로그인 클릭 중 24시간 안에 같은 회원의 결제 성공이 있는 클릭의 비율. 비로그인 클릭은 분모에서 뺀다. 한 주문이 앞 24시간 안의 여러 클릭을 모두 전환으로 만든다(팀원 PoC 정의). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "targets": [
@@ -312,8 +312,8 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 8,
-        "w": 8,
+        "y": 15,
+        "w": 12,
         "h": 8
       },
       "description": "Today's Brand 기획전 카드는 한 페이지 2장, 최대 3페이지다. 페이지 = 카드 순서를 2로 나눠 올림. 클릭률 = 클릭 ÷ 노출(절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번). 클릭 후 구매 전환율 = 로그인 클릭 중 24시간 안에 같은 회원의 결제 성공이 있는 클릭의 비율. 비로그인 클릭은 분모에서 뺀다. 한 주문이 앞 24시간 안의 여러 클릭을 모두 전환으로 만든다(팀원 PoC 정의). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
@@ -403,9 +403,9 @@
         "uid": "clickhouse"
       },
       "gridPos": {
-        "x": 8,
-        "y": 8,
-        "w": 8,
+        "x": 12,
+        "y": 15,
+        "w": 12,
         "h": 8
       },
       "description": "한국 날짜별 기획전 카드 전체의 클릭률과 클릭 후 구매 전환율. 기획전이 바뀌는 날 흐름이 달라진다. 클릭률 = 클릭 ÷ 노출(절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번). 클릭 후 구매 전환율 = 로그인 클릭 중 24시간 안에 같은 회원의 결제 성공이 있는 클릭의 비율. 비로그인 클릭은 분모에서 뺀다. 한 주문이 앞 24시간 안의 여러 클릭을 모두 전환으로 만든다(팀원 PoC 정의). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
@@ -456,10 +456,10 @@
         "uid": "clickhouse"
       },
       "gridPos": {
-        "x": 16,
-        "y": 8,
-        "w": 8,
-        "h": 8
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 9
       },
       "description": "선택 기간에 노출된 기획전 카드별 노출, 클릭, 전환, 클릭률 높은 순. 기획전은 ID로 표시한다. 클릭률 = 클릭 ÷ 노출(절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번). 클릭 후 구매 전환율 = 로그인 클릭 중 24시간 안에 같은 회원의 결제 성공이 있는 클릭의 비율. 비로그인 클릭은 분모에서 뺀다. 한 주문이 앞 24시간 안의 여러 클릭을 모두 전환으로 만든다(팀원 PoC 정의). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "targets": [
@@ -582,7 +582,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 32,
         "w": 24,
         "h": 1
       },
@@ -598,7 +598,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 17,
+        "y": 33,
         "w": 6,
         "h": 6
       },
@@ -666,7 +666,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 17,
+        "y": 33,
         "w": 18,
         "h": 6
       },
@@ -768,7 +768,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 23,
+        "y": 39,
         "w": 24,
         "h": 5
       },
