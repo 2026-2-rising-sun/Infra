@@ -6,6 +6,7 @@
 # 호스트 포트를 고른 기준:
 #   - 서비스 908x: IntelliJ 로컬 실행 포트(808x)와 겹치지 않게 끝자리만 맞췄다.
 #   - postgres/redis 25432/26379: local/docker-compose.yml 이 5432/6379 를 쓰고 있어도 같이 띄울 수 있게 했다.
+#   - clickhouse 28123(HTTP)/29000(네이티브): 같은 규칙으로 앞에 2를 붙였다.
 #   - Kafka 브로커는 연결하지 않는다. 브로커가 자기 주소를 클러스터 내부 주소로 광고해서
 #     호스트 클라이언트는 부트스트랩 이후 접속하지 못한다. 대신 Kafka UI 를 쓴다.
 #   - Gateway(API 진입점) 9080: Envoy Service 는 envoy-gateway-system 에 생기고 이름 끝에 해시가 붙어 라벨로 찾는다.
@@ -23,6 +24,8 @@ FORWARDS=(
   "9085:dev-notification-service:8080"
   "25432:postgres:5432"
   "26379:redis:6379"
+  "28123:clickhouse:8123"
+  "29000:clickhouse:9000"
   "28080:kafka-ui:8080"
   "25540:redisinsight:5540"
 )

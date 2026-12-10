@@ -13,3 +13,5 @@ resources:
   - redis.yaml
   - kafka.yaml
   - elasticsearch.yaml
+  # 비즈니스 지표 분석 저장소. 다른 미들웨어와 달리 PVC 로 데이터를 보존한다.
+  - clickhouse.yaml
