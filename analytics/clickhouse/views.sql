@@ -207,3 +207,59 @@ FROM
     UNION ALL SELECT day, '쿠폰 발급', 0, 1 FROM analytics.v_coupon_issues
 )
 GROUP BY day, metric;
+
+-- P1 상품 -------------------------------------------------------------------------------------
+
+-- 상품 1개의 현재 정보. 결제 이벤트에는 상품 ID만 있어 카테고리, 판매자는 여기서 찾는다.
+-- 최신은 metadataVersion 이 가장 큰 스냅샷이다. 계약상 occurredAt 으로 순서를 정하지 않는다.
+-- 지워진 상품도 남긴다(deleted = 1). 과거 결제의 카테고리를 찾아야 하기 때문이다.
+-- 카테고리가 없는 상품은 '미분류'다(계약상 category 는 null 일 수 있다).
+CREATE OR REPLACE VIEW analytics.v_products AS
+SELECT
+    product_id,
+    argMax(name, version) AS name,
+    argMax(category, version) AS category,
+    argMax(seller_id, version) AS seller_id,
+    argMax(deleted, version) AS deleted,
+    max(version) AS metadata_version,
+    argMax(occurred_at, version) AS updated_at
+FROM
+(
+    SELECT
+        JSONExtractUInt(message, 'payload', 'productId') AS product_id,
+        JSONExtractUInt(message, 'payload', 'metadataVersion') AS version,
+        JSONExtractString(message, 'payload', 'name') AS name,
+        if(JSONExtractString(message, 'payload', 'category') = '', '미분류', JSONExtractString(message, 'payload', 'category')) AS category,
+        JSONExtractString(message, 'payload', 'sellerId') AS seller_id,
+        toUInt8(JSONExtractString(message, 'payload', 'deletedAt') != '') AS deleted,
+        occurred_at
+    FROM analytics.events_raw
+    WHERE topic = 'commerce.catalog.snapshots.v1' AND event_type = 'ProductSnapshotChanged'
+)
+WHERE product_id > 0
+GROUP BY product_id;
+
+-- SKU 1개의 현재 판매가. 이것은 "지금" 가격이다. 지난 결제의 금액에 쓰지 않는다.
+-- 결제 시점 가격은 결제 이벤트의 orders[].amount ÷ quantity 다(P2 결제 × 상품 연결 뷰).
+CREATE OR REPLACE VIEW analytics.v_skus AS
+SELECT
+    sku_id,
+    argMax(product_id, version) AS product_id,
+    argMax(price, version) AS current_price,
+    argMax(sale_status, version) AS sale_status,
+    argMax(deleted, version) AS deleted,
+    max(version) AS metadata_version
+FROM
+(
+    SELECT
+        JSONExtractUInt(message, 'payload', 'skuId') AS sku_id,
+        JSONExtractUInt(message, 'payload', 'metadataVersion') AS version,
+        JSONExtractUInt(message, 'payload', 'productId') AS product_id,
+        JSONExtractUInt(message, 'payload', 'price') AS price,
+        JSONExtractString(message, 'payload', 'saleStatus') AS sale_status,
+        toUInt8(JSONExtractString(message, 'payload', 'deletedAt') != '') AS deleted
+    FROM analytics.events_raw
+    WHERE topic = 'commerce.catalog.snapshots.v1' AND event_type = 'SkuSnapshotChanged'
+)
+WHERE sku_id > 0
+GROUP BY sku_id;
