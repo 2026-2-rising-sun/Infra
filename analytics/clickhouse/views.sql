@@ -332,3 +332,106 @@ FROM
     ARRAY JOIN orders AS line, shares AS share, arrayEnumerate(orders) AS line_no
 ) AS l
 LEFT JOIN analytics.v_products AS p ON p.product_id = l.product_id;
+
+-- F1 퍼널 -------------------------------------------------------------------------------------
+
+-- 행동 기록 1건(Backend#478 행동 로그 명세). 같은 이벤트는 event_id 로 한 번만 센다.
+-- 제외 회원으로 로그인한 적이 있는 방문자는 로그인 전 기록까지 모두 뺀다(공통 정의 '제외 계정').
+-- memberId 가 null 이면 '' 다(비회원).
+CREATE OR REPLACE VIEW analytics.v_behavior_events AS
+SELECT
+    event_id,
+    occurred_at,
+    toDate(occurred_at, 'Asia/Seoul') AS day,
+    event_type,
+    JSONExtractString(message, 'payload', 'visitorId') AS visitor_id,
+    JSONExtractString(message, 'payload', 'sessionId') AS session_id,
+    JSONExtractString(message, 'payload', 'memberId') AS member_id,
+    JSONExtractString(message, 'payload', 'screen') AS screen,
+    JSONExtractUInt(message, 'payload', 'productId') AS product_id,
+    JSONExtractString(message, 'payload', 'action') AS action,
+    JSONExtractString(message, 'payload', 'entry') AS entry
+FROM
+(
+    SELECT event_id, occurred_at, any(event_type) AS event_type, any(message) AS message
+    FROM analytics.events_raw
+    WHERE topic = 'catalog.behavior.v1'
+    GROUP BY event_id, occurred_at
+)
+WHERE visitor_id NOT IN
+(
+    SELECT JSONExtractString(message, 'payload', 'visitorId')
+    FROM analytics.events_raw
+    WHERE topic = 'catalog.behavior.v1'
+      AND JSONExtractString(message, 'payload', 'memberId') IN (SELECT member_id FROM analytics.excluded_members)
+);
+
+-- 방문자와 회원 연결. 한 방문자가 로그인한 기록이 있으면 마지막으로 로그인한 회원과 같은 사람이다.
+CREATE OR REPLACE VIEW analytics.v_visitor_members AS
+SELECT visitor_id, argMax(e.member_id, e.occurred_at) AS member_id
+FROM analytics.v_behavior_events AS e
+WHERE e.member_id != ''
+GROUP BY visitor_id;
+
+-- 한국 날짜와 사람 한 쌍이 한 행이다. 그날 그 사람이 각 단계에 닿았는지(0, 1).
+-- 사람 = 로그인한 적이 있으면 회원('m:회원 ID'), 아니면 방문자('v:방문자 ID'). 같은 사람이 여러 번 해도 1명이다.
+-- 주문 완료 = 구매 클릭 뒤 24시간 안에 같은 회원이 결제 성공(공통 정의 '귀속').
+--   상품 ID 가 있는 결제는 클릭한 상품과 같아야 한다. 상품 ID 가 없는 이전 결제는 회원만 맞으면 잇는다.
+--   결제는 로그인해야 하므로 비회원 클릭은 주문 완료로 이어지지 않는다.
+-- 닫힌 퍼널이다. 그날 앞 단계에 닿은 사람만 다음 단계로 센다(전환율이 100%를 넘지 않는다).
+--   자정을 넘겨 어제 본 상세에서 오늘 구매 클릭하면 오늘 구매 클릭에 들어가지 않는다.
+CREATE OR REPLACE VIEW analytics.v_funnel_people AS
+WITH
+    events AS
+    (
+        SELECT e.day AS day, e.occurred_at AS occurred_at, e.event_type AS event_type, e.product_id AS product_id,
+               m.member_id AS member_id,
+               if(m.member_id != '', concat('m:', m.member_id), concat('v:', e.visitor_id)) AS person
+        FROM analytics.v_behavior_events AS e
+        LEFT JOIN analytics.v_visitor_members AS m ON m.visitor_id = e.visitor_id
+    ),
+    purchases AS
+    (
+        SELECT c.day AS day, c.person AS person
+        FROM events AS c
+        INNER JOIN analytics.v_payment_items AS p ON p.member_id = c.member_id
+        WHERE c.event_type = 'PURCHASE_CLICK' AND c.member_id != ''
+          AND p.occurred_at >= c.occurred_at AND p.occurred_at < c.occurred_at + toIntervalHour(24)
+          AND (p.product_id = c.product_id OR p.product_id = 0)
+        GROUP BY day, person
+    )
+SELECT
+    f.day AS day,
+    f.person AS person,
+    f.visited AS visited,
+    f.viewed AS viewed,
+    f.clicked AS clicked,
+    toUInt8(f.clicked AND p.person != '') AS purchased,
+    toUInt8(f.day >= toDate(now(), 'Asia/Seoul') - 1) AS counting
+FROM
+(
+    SELECT day, person,
+           max(event_type = 'PAGE_VIEW') AS visited,
+           toUInt8(visited AND max(event_type = 'PRODUCT_DETAIL_VIEW')) AS viewed,
+           toUInt8(viewed AND max(event_type = 'PURCHASE_CLICK')) AS clicked
+    FROM events
+    GROUP BY day, person
+) AS f
+LEFT JOIN purchases AS p ON p.day = f.day AND p.person = f.person;
+
+-- 한국 날짜 하루의 단계별 사람 수와 전환율. 분모가 0이면 NULL(화면에서 '-').
+-- counting = 1 은 오늘과 어제다. 늦은 기록(24시간)과 귀속(24시간) 때문에 아직 바뀔 수 있다('집계 중').
+CREATE OR REPLACE VIEW analytics.v_funnel_daily AS
+SELECT
+    day,
+    uniqExactIf(person, visited) AS visitors,
+    uniqExactIf(person, viewed) AS viewers,
+    uniqExactIf(person, clicked) AS clickers,
+    uniqExactIf(person, purchased) AS buyers,
+    round(100 * viewers / nullIf(visitors, 0), 1) AS view_rate,
+    round(100 * clickers / nullIf(viewers, 0), 1) AS click_rate,
+    round(100 * buyers / nullIf(clickers, 0), 1) AS purchase_rate,
+    round(100 * buyers / nullIf(visitors, 0), 1) AS conversion_rate,
+    max(counting) AS counting
+FROM analytics.v_funnel_people
+GROUP BY day;
