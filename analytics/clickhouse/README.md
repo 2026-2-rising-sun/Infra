@@ -47,6 +47,25 @@ SELECT table, num_messages_read, last_commit_time, exceptions.text
 FROM system.kafka_consumers;                                              -- 소비자 상태·오류
 ```
 
+## Grafana에서 보기
+
+`observability/local/deploy.py --apply`가 Grafana에 ClickHouse 데이터소스(uid `clickhouse`)와 `07 · 비즈니스 지표` 대시보드를 만든다.
+
+| 항목 | 내용 |
+|---|---|
+| 플러그인 | `grafana-clickhouse-datasource` 버전 고정. Grafana가 뜬 뒤 백그라운드로 grafana.com에서 받아 PVC에 둔다. 받지 못하면 Grafana는 뜨고 이 대시보드만 비어 있다 |
+| 계정 | 읽기 전용 `grafana_reader`(`analytics.*` SELECT만). 비밀번호는 관측 네임스페이스 Secret `grafana-clickhouse` |
+| 주소 | `clickhouse.<앱 네임스페이스>.svc.cluster.local:8123` |
+| ClickHouse가 없는 환경 | 계정을 만들지 않고 Grafana는 그대로 뜬다. 데이터소스만 연결 오류로 남는다 |
+| ClickHouse가 준비되지 않음 | 경고만 출력하고 나머지 관측 스택은 배포한다. 다시 실행하면 같은 비밀번호로 계정을 맞춘다 |
+| 비밀번호가 바뀜 | Grafana Pod가 다시 떠서 새 비밀번호를 읽는다 |
+
+ClickHouse가 있는 앱 네임스페이스를 지정해 적용한다.
+
+```sh
+python3 observability/local/deploy.py --app-namespace shoppinglive-dev --apply
+```
+
 ## 알아 둘 동작
 
 | 동작 | 이유 / 대응 |
