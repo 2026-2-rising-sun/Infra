@@ -600,8 +600,7 @@
     },
     {
       "id": 8,
-      "title": "마지막 반영",
-      "description": "분석 저장소에 가장 최근에 들어온 이벤트의 도착 시각. 오래됐으면 적재가 멈췄는지 아래 적재 상태를 본다.",
+      "title": "마지막 반영 후",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -613,6 +612,7 @@
         "w": 6,
         "h": 8
       },
+      "description": "분석 저장소에 마지막으로 들어온 이벤트(모든 토픽)가 지금부터 얼마나 지났는지. 1시간을 넘으면 노란색, 6시간을 넘으면 빨간색이다. 조용한 시간에도 늘어난다. 소비가 실제로 밀렸는지는 Kafka 랙 알림(AnalyticsIngestLagging)과 03 인프라 대시보드의 컨슈머 랙에서 본다(소비자 그룹 clickhouse-analytics.<토픽>).",
       "targets": [
         {
           "refId": "A",
@@ -623,17 +623,30 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "SELECT toUnixTimestamp64Milli(max(received_at)) AS `마지막 반영` FROM analytics.events_raw"
+          "rawSql": "SELECT dateDiff('second', max(received_at), now64(3, 'UTC')) AS `경과` FROM analytics.events_raw HAVING count() > 0"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "dateTimeFromNow",
+          "unit": "dtdurations",
+          "noValue": "데이터 없음",
           "decimals": 0,
-          "noValue": "-",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 3600
+              },
+              {
+                "color": "red",
+                "value": 21600
+              }
+            ]
           }
         },
         "overrides": []
@@ -646,17 +659,17 @@
           ],
           "fields": ""
         },
-        "textMode": "value_and_name",
-        "colorMode": "none",
+        "textMode": "value",
+        "colorMode": "background",
         "graphMode": "none",
         "justifyMode": "center",
-        "orientation": "vertical"
+        "orientation": "auto"
       }
     },
     {
       "id": 9,
       "type": "row",
-      "title": "데이터 적재 상태",
+      "title": "데이터 상태",
       "collapsed": false,
       "panels": [],
       "gridPos": {
@@ -668,8 +681,7 @@
     },
     {
       "id": 101,
-      "title": "토픽별 raw 도착",
-      "description": "기간과 관계없이 지금까지 쌓인 전체 건수다. 중복 전송은 건수에만 포함되고 이벤트 수(근사값)에서는 빠진다.",
+      "title": "원천 토픽과 raw 대조 (최근 29일)",
       "type": "table",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -681,6 +693,7 @@
         "w": 16,
         "h": 8
       },
+      "description": "최근 29일에 받은 건수다(DLQ 보관 30일에 맞춤). 원천 메시지는 Kafka 위치(오프셋)로 센 수이고, 그 위치가 raw 와 DLQ 어디에도 없으면 누락이다. 누락이 0 이 아니면 적재가 메시지를 건너뛴 것이다. 아직 읽지 않은 최신 메시지는 여기 안 보인다. 조용한 시간에도 늘어난다. 소비가 실제로 밀렸는지는 Kafka 랙 알림(AnalyticsIngestLagging)과 03 인프라 대시보드의 컨슈머 랙에서 본다(소비자 그룹 clickhouse-analytics.<토픽>).",
       "targets": [
         {
           "refId": "A",
@@ -691,12 +704,81 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "SELECT topic AS `토픽`, count() AS `건수`, uniq(event_id) AS `이벤트 수(근사)`, max(received_at) AS `마지막 도착` FROM analytics.events_raw GROUP BY topic ORDER BY topic"
+          "rawSql": "SELECT topic AS `토픽`, source_messages AS `원천 메시지`, stored_messages AS `저장`, missing_messages AS `누락`, dlq_messages AS `DLQ`, toUnixTimestamp64Milli(last_received_at) AS `마지막 도착`, toUnixTimestamp64Milli(last_occurred_at) AS `마지막 발생` FROM analytics.v_ingest_status ORDER BY topic"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
-        "overrides": []
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "토픽"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "누락"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "마지막 도착"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "마지막 발생"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              }
+            ]
+          }
+        ]
       }
     },
     {
@@ -743,6 +825,42 @@
               }
             ]
           }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 103,
+      "title": "원천 이벤트와 지표 반영 대조",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 6
+      },
+      "description": "선택한 기간(발생일, 한국 날짜)의 건수다. 원천 이벤트는 raw 의 고유 이벤트 수, 지표 반영은 위 카드가 센 건수다. 차이는 제외 계정(analytics.excluded_members)이고, 쿠폰 발급은 같은 회원이 같은 쿠폰을 다시 받은 건도 차이에 들어간다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT metric AS `지표`, sum(source_events) AS `원천 이벤트`, sum(metric_events) AS `지표 반영`, sum(gap) AS `차이` FROM analytics.v_metric_reconcile WHERE day >= d0 AND day <= d1 AND metric IN ('결제 성공', '환불 완료', '쿠폰 발급') GROUP BY metric ORDER BY metric"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: 건",
+          "noValue": "데이터 없음"
         },
         "overrides": []
       }
