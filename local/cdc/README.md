@@ -104,6 +104,53 @@ curl -fsS http://127.0.0.1:18083/connectors/core-catalog-outbox/status
 
 등록 PUT은 같은 이름으로 재실행 가능하다. `CDC_DATABASE_HOST`, `CDC_DATABASE_NAME`, `CDC_SLOT_NAME`, `CDC_PUBLICATION_NAME`, `CONNECT_URL`로 별도 통합 DB를 지정할 수 있다. publication/slot 이름은 앱 DB와 함께 일관되게 유지하고, 여러 connector가 같은 slot을 동시에 사용하지 않는다. prepare.sql 기본 이름을 바꿀 경우 사본을 해당 독립 환경에만 적용한다. Core만 등록한다. Payment의 별도 DB Outbox는 이 connector 대상이 아니다.
 
+## 다른 서비스 DB의 Outbox 보내기 (Infra#76)
+
+Core Catalog 커넥터와 같은 구성(Filter → EventRouter, INSERT만, 정한 토픽만)을 다른 서비스 DB에도 쓴다. `outbox.py`가 서비스마다 이름만 바꾼 설정과 준비 SQL을 만든다. 첫 사용처는 Catalog 행동 로그(`catalog.behavior.v1`, Infra#78)다.
+
+| 서비스마다 바뀌는 것 | 값 (`--name catalog-behavior-outbox`, `--role catalog_behavior_cdc`일 때) |
+|---|---|
+| 커넥터 이름 | `catalog-behavior-outbox` |
+| DB | `--database`로 지정 |
+| 전용 역할 | `catalog_behavior_cdc` (LOGIN, REPLICATION, DB 접속, `public.event_outbox` SELECT만) |
+| slot, publication | `catalog_behavior_outbox` (`event_outbox` 한 테이블, INSERT만) |
+| 내부 토픽 접두사 | `catalog_behavior_cdc` |
+| 보낼 토픽 | `--topic`으로 하나 이상. 그 밖의 행은 Filter에서 버린다 |
+
+```sh
+# 1. 해당 DB의 테이블 소유자로 준비 SQL 실행(비밀번호는 환경으로 주입)
+python3 local/cdc/outbox.py sql --name catalog-behavior-outbox --role catalog_behavior_cdc \
+  | docker compose -f local/docker-compose.yml exec -T -e CDC_DATABASE_PASSWORD postgres \
+    psql -X -v ON_ERROR_STOP=1 -U shoppinglive -d catalog
+# 2. 검사 뒤 등록
+python3 local/cdc/outbox.py register --name catalog-behavior-outbox --database catalog \
+  --role catalog_behavior_cdc --topic catalog.behavior.v1 --validate-only
+python3 local/cdc/outbox.py register --name catalog-behavior-outbox --database catalog \
+  --role catalog_behavior_cdc --topic catalog.behavior.v1
+```
+
+### 서비스 DB 설정 변경 내역
+
+| 위치 | 설정 | 상태 |
+|---|---|---|
+| PostgreSQL 서버(로컬 Compose, k8s dev) | `wal_level=logical`, `max_replication_slots=10`, `max_wal_senders=10` | 이미 적용됨. 이번에 바꾸지 않음. slot은 커넥터 하나에 하나씩 쓴다 |
+| 대상 서비스 DB | 전용 역할, `event_outbox` SELECT 권한, INSERT만 보내는 publication | `outbox.py sql`로 서비스마다 추가 |
+| 대상 서비스 앱 | 그 토픽을 공통 `OutboxRelay`가 또 보내지 않게 제외 | 서비스 쪽 설정(예: `shoppinglive.outbox.relay.excluded-topics`). 제외 전에 등록하면 두 번 나간다 |
+| Kafka | 대상 토픽 | `local/init/kafka/topics.tsv`, k8s `kafka.yaml`에 먼저 추가한다(자동 생성에 맡기지 않음) |
+
+- 여러 커넥터가 같은 slot을 쓰지 않는다. 이름에서 slot이 정해지므로 커넥터 이름을 겹치지 않게 한다.
+- 커넥터를 지울 때 slot은 남는다(`slot.drop.on.stop=false`). 남은 slot은 WAL을 붙잡으므로 폐기할 때 `pg_drop_replication_slot`으로 따로 지운다.
+
+### 확인
+
+```sh
+python3 -m unittest discover -s local/cdc -p 'test_outbox.py' -v
+python3 local/cdc/outbox_smoke.py --project kafka-cdc-smoke-<고유 접미사> \
+  --report .local-current/cdc/outbox-smoke.json
+```
+
+`outbox_smoke.py`는 독립 스택의 Core가 아닌 DB(`cdc_smoke`)에 테스트 `event_outbox`를 만들고, 등록 전 행의 최초 snapshot, 이후 INSERT 도착, 다른 토픽 행과 UPDATE, DELETE 미발행, key와 봉투 원문, 헤더 보존을 확인한다. Backend 앱이나 실제 서비스 DB 검증이 아니다.
+
 ## 감시·보관·장애 복구
 
 `monitor.sql`을 Core DB에서 실행하고 Connect task 상태, Catalog consumer lag, 상품/SKU 버전·누락·중복 지표를 함께 본다. 주요 지표는 `active`, `restart_lsn`, `confirmed_flush_lsn`, `retained_wal_bytes`, `unconfirmed_bytes`, `wal_status`와 DB 디스크 여유다. 장기 장애에는 WAL이 계속 쌓일 수 있다. `max_slot_wal_keep_size` 제한을 둘 때 slot 무효화 후 재적재 절차도 준비한다. 로컬 smoke는 임의 제한으로 데이터를 잃지 않도록 이 값을 바꾸지 않는다.
