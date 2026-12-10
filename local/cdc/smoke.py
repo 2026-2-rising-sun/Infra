@@ -110,7 +110,7 @@ def main():
         assert f"PartitionCount: {partitions}" in info and f"ReplicationFactor: {replicas}" in info, info
         assert "cleanup.policy=" + cleanup in info, info
         assert retention == "-" or "retention.ms=" + retention in info, info
-    checked("topic bootstrap twice is idempotent; 14 topics have explicit partitions/replication/cleanup/retention")
+    checked("topic bootstrap twice is idempotent; 15 topics have explicit partitions/replication/cleanup/retention")
     insert()  # Existing row must be emitted by initial snapshot.
     insert("commerce.refund.requests.v1", malformed=True)
     config = json.loads((ROOT / "connector.json").read_text())
