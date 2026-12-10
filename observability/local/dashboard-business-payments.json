@@ -1,0 +1,937 @@
+{
+  "uid": "business-payments",
+  "title": "11 결제와 환불",
+  "description": "결제와 환불(O2). 결제 성공률, 실패 사유, 결과 불명, 카테고리와 상품별 환불률을 본다.",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "5m",
+  "time": {
+    "from": "now-6d/d",
+    "to": "now/d"
+  },
+  "timezone": "Asia/Seoul",
+  "tags": [
+    "shoppinglive",
+    "local",
+    "business"
+  ],
+  "links": [
+    {
+      "title": "비즈니스 지표",
+      "type": "dashboards",
+      "tags": [
+        "business"
+      ],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "결제 시도",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "description": "결제 묶음(주문서 결제 한 번) 수. 묶음이 만들어진 날 기준. 진행 중(만료 시각 + 10분 전)인 결제 묶음은 빼고 센다. 직전 기간 = 같은 길이만큼 앞 기간(자동 계산). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT if(countIf(day >= d0 AND outcome != '진행 중') = 0, NULL, countIf(day >= d0 AND outcome != '진행 중')) AS `결제 시도`, if(countIf(day < d0 AND outcome != '진행 중') = 0, NULL, countIf(day < d0 AND outcome != '진행 중')) AS `직전 기간`, round(100 * (`결제 시도` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %`  FROM analytics.v_payment_attempts WHERE day >= d0 - n AND day <= d1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: 건",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "데이터 없음"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 2,
+      "title": "결제 성공률",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "description": "성공 ÷ 결제 시도. 승인 거절 뒤 같은 묶음에서 다시 결제해 성공하면 성공이다. 진행 중(만료 시각 + 10분 전)인 결제 묶음은 빼고 센다. 직전 기간 = 같은 길이만큼 앞 기간(자동 계산). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT round(100 * countIf(day >= d0 AND outcome != '진행 중' AND outcome = '성공') / nullIf(countIf(day >= d0 AND outcome != '진행 중'), 0), 1) AS `결제 성공률`, round(100 * countIf(day < d0 AND outcome != '진행 중' AND outcome = '성공') / nullIf(countIf(day < d0 AND outcome != '진행 중'), 0), 1) AS `직전 기간`, round(`결제 성공률` - `직전 기간`, 1) AS `직전 대비 %p`  FROM analytics.v_payment_attempts WHERE day >= d0 - n AND day <= d1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 3,
+      "title": "결과 불명",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "description": "결과 이벤트(성공, 실패, 취소, 만료) 없이 만료 시각에서 10분이 지난 결제 묶음. 0이 아니면 결제 흐름이나 이벤트 발행을 확인한다. 직전 기간 = 같은 길이만큼 앞 기간(자동 계산). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT countIf(day >= d0 AND outcome = '결과 불명') AS `결과 불명`, countIf(day < d0 AND outcome = '결과 불명') AS `직전 기간`, round(100 * (`결과 불명` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %`  FROM analytics.v_payment_attempts WHERE day >= d0 - n AND day <= d1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: 건",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "데이터 없음"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 4,
+      "title": "환불률",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "description": "환불률 = 기간 안 결제의 환불액 ÷ 그 결제의 매출(결제한 날 기준, 금액). 환불 이벤트는 어느 줄을 환불했는지 싣지 않아 묶음 환불액을 줄 매출 비율로 나눈다. 최근 결제는 환불이 더 들어올 수 있다. 직전 기간 = 같은 길이만큼 앞 기간(자동 계산). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT round(100 * sumIf(ref, day >= d0) / nullIf(sumIf(rev, day >= d0), 0), 1) AS `환불률`, round(100 * sumIf(ref, day < d0) / nullIf(sumIf(rev, day < d0), 0), 1) AS `직전 기간`, round(`환불률` - `직전 기간`, 1) AS `직전 대비 %p`  FROM (SELECT day, revenue AS rev, 0 AS ref FROM analytics.v_payment_items WHERE day >= d0 - n AND day <= d1 UNION ALL SELECT order_day AS day, 0, refund FROM analytics.v_refund_items WHERE order_day >= d0 - n AND order_day <= d1)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 5,
+      "title": "결과별 결제 묶음",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 10,
+        "h": 8
+      },
+      "description": "결제 실패(거절): Payment가 결제를 취소로 끝냄. 결제 실패(시간 초과): 처리 기한 초과. 구매자 취소, 만료(결제하지 않고 기한이 지남), 결과 불명. 승인 거절(DECLINED)은 같은 묶음에서 다시 결제하므로 따로 세지 않는다. 진행 중(만료 시각 + 10분 전)인 결제 묶음은 빼고 센다. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT outcome AS `결과`, count() AS `건수`, round(100 * `건수` / sum(`건수`) OVER (), 1) AS `비율 %` FROM analytics.v_payment_attempts WHERE day >= d0 AND day <= d1 AND outcome != '진행 중' GROUP BY outcome ORDER BY indexOf(['성공', '결제 실패(거절)', '결제 실패(시간 초과)', '구매자 취소', '만료', '결과 불명'], outcome)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "건수"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "비율 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 6,
+      "title": "일별 결제 성공률",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 10,
+        "y": 5,
+        "w": 14,
+        "h": 8
+      },
+      "description": "한국 날짜별 결제 성공률과 결과 불명 건수. 시도가 0인 날은 비어 있다. 진행 중(만료 시각 + 10분 전)인 결제 묶음은 빼고 센다. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT toDateTime(day, 'Asia/Seoul') AS time, round(100 * countIf(outcome = '성공') / nullIf(countIf(outcome != '진행 중'), 0), 1) AS `결제 성공률`, countIf(outcome = '결과 불명') AS `결과 불명` FROM analytics.v_payment_attempts WHERE day >= d0 AND day <= d1 GROUP BY day ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "결제 성공률"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "결과 불명"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "bars"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 60
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "카테고리별 환불률",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "description": "환불률 = 기간 안 결제의 환불액 ÷ 그 결제의 매출(결제한 날 기준, 금액). 환불 이벤트는 어느 줄을 환불했는지 싣지 않아 묶음 환불액을 줄 매출 비율로 나눈다. 최근 결제는 환불이 더 들어올 수 있다. 매출이 0이면 -. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT category AS `카테고리`, sum(rev) AS `매출`, sum(ref) AS `환불액`, round(100 * `환불액` / nullIf(`매출`, 0), 1) AS `환불률 %` FROM (SELECT day, category, product_id, product_name, revenue AS rev, 0 AS ref FROM analytics.v_payment_items WHERE day >= d0 AND day <= d1 UNION ALL SELECT order_day, category, product_id, product_name, 0, refund FROM analytics.v_refund_items WHERE order_day >= d0 AND order_day <= d1) GROUP BY `카테고리` ORDER BY `환불액` DESC, `매출` DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "매출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 원"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "환불액"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 원"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "환불률 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 8,
+      "title": "상품별 환불 상위 10",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "description": "환불률 = 기간 안 결제의 환불액 ÷ 그 결제의 매출(결제한 날 기준, 금액). 환불 이벤트는 어느 줄을 환불했는지 싣지 않아 묶음 환불액을 줄 매출 비율로 나눈다. 최근 결제는 환불이 더 들어올 수 있다. 매출이 0이면 -. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT any(product_name) AS `상품`, sum(rev) AS `매출`, sum(ref) AS `환불액`, round(100 * `환불액` / nullIf(`매출`, 0), 1) AS `환불률 %` FROM (SELECT day, category, product_id, product_name, revenue AS rev, 0 AS ref FROM analytics.v_payment_items WHERE day >= d0 AND day <= d1 UNION ALL SELECT order_day, category, product_id, product_name, 0, refund FROM analytics.v_refund_items WHERE order_day >= d0 AND order_day <= d1) GROUP BY product_id ORDER BY `환불액` DESC, `매출` DESC LIMIT 10"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "매출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 원"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "환불액"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 원"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "환불률 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 100,
+      "type": "row",
+      "title": "데이터 상태",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 101,
+      "title": "마지막 반영 후",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 6,
+        "h": 6
+      },
+      "description": "분석 저장소에 마지막으로 들어온 이벤트(commerce.payment-group.v1)가 지금부터 얼마나 지났는지. 1시간을 넘으면 노란색, 6시간을 넘으면 빨간색이다. 조용한 시간에도 늘어난다. 소비가 실제로 밀렸는지는 Kafka 랙 알림(AnalyticsIngestLagging)과 03 인프라 대시보드의 컨슈머 랙에서 본다(소비자 그룹 clickhouse-analytics.<토픽>).",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT dateDiff('second', max(received_at), now64(3, 'UTC')) AS `경과` FROM analytics.events_raw WHERE topic IN ('commerce.catalog.snapshots.v1', 'commerce.payment-group.v1') HAVING count() > 0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dtdurations",
+          "noValue": "데이터 없음",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 3600
+              },
+              {
+                "color": "red",
+                "value": 21600
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 102,
+      "title": "원천 토픽과 raw 대조 (최근 29일)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 23,
+        "w": 18,
+        "h": 6
+      },
+      "description": "최근 29일에 받은 건수다(DLQ 보관 30일에 맞춤). 원천 메시지는 Kafka 위치(오프셋)로 센 수이고, 그 위치가 raw 와 DLQ 어디에도 없으면 누락이다. 누락이 0 이 아니면 적재가 메시지를 건너뛴 것이다. 아직 읽지 않은 최신 메시지는 여기 안 보인다. 조용한 시간에도 늘어난다. 소비가 실제로 밀렸는지는 Kafka 랙 알림(AnalyticsIngestLagging)과 03 인프라 대시보드의 컨슈머 랙에서 본다(소비자 그룹 clickhouse-analytics.<토픽>).",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT topic AS `토픽`, source_messages AS `원천 메시지`, stored_messages AS `저장`, missing_messages AS `누락`, dlq_messages AS `DLQ`, toUnixTimestamp64Milli(last_received_at) AS `마지막 도착`, toUnixTimestamp64Milli(last_occurred_at) AS `마지막 발생` FROM analytics.v_ingest_status WHERE topic IN ('commerce.catalog.snapshots.v1', 'commerce.payment-group.v1') ORDER BY topic"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "토픽"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "누락"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "마지막 도착"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "마지막 발생"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 103,
+      "title": "원천 이벤트와 지표 반영 대조",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 5
+      },
+      "description": "선택한 기간(발생일, 한국 날짜)의 건수다. 원천 이벤트는 raw 의 고유 이벤트 수, 지표 반영은 위 카드가 센 건수다. 차이는 제외 계정(analytics.excluded_members)이고, 쿠폰 발급은 같은 회원이 같은 쿠폰을 다시 받은 건도 차이에 들어간다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT metric AS `지표`, sum(source_events) AS `원천 이벤트`, sum(metric_events) AS `지표 반영`, sum(gap) AS `차이` FROM analytics.v_metric_reconcile WHERE day >= d0 AND day <= d1 AND metric IN ('결제 성공', '환불 완료') GROUP BY metric ORDER BY metric"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: 건",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
