@@ -314,7 +314,7 @@ LEFT JOIN analytics.v_products AS p ON p.product_id = l.product_id;
 
 -- 행동 기록 1건(Backend#478 행동 로그 명세). 같은 이벤트는 event_id 로 한 번만 센다.
 -- 제외 회원으로 로그인한 적이 있는 방문자는 로그인 전 기록까지 모두 뺀다(공통 정의 '제외 계정').
--- memberId 가 null 이면 '' 다(비회원).
+-- memberId 가 null 이면 '' 다(비회원). 배너 기록(BANNER_IMPRESSION, BANNER_CLICK)만 banner_id, slot, position 이 있다.
 CREATE OR REPLACE VIEW analytics.v_behavior_events AS
 SELECT
     event_id,
@@ -327,7 +327,10 @@ SELECT
     JSONExtractString(message, 'payload', 'screen') AS screen,
     JSONExtractUInt(message, 'payload', 'productId') AS product_id,
     JSONExtractString(message, 'payload', 'action') AS action,
-    JSONExtractString(message, 'payload', 'entry') AS entry
+    JSONExtractString(message, 'payload', 'entry') AS entry,
+    JSONExtractString(message, 'payload', 'bannerId') AS banner_id,
+    JSONExtractString(message, 'payload', 'slot') AS slot,
+    JSONExtractUInt(message, 'payload', 'position') AS position
 FROM
 (
     SELECT event_id, occurred_at, any(event_type) AS event_type, any(message) AS message
@@ -495,6 +498,35 @@ CREATE OR REPLACE VIEW analytics.v_member_first_payment AS
 SELECT member_id, min(day) AS first_day
 FROM analytics.v_payments
 GROUP BY member_id;
+
+-- B4 배너 -------------------------------------------------------------------------------------
+
+-- 배너 노출과 클릭 1건(Backend#479 배너 기록). 홈 배너 ID 는 Catalog GET /v1/banners, 기획전 카드는 기획전 ID 다.
+-- 두 ID 가 우연히 같을 수 있어 배너는 늘 (slot, banner_id) 로 묶는다.
+-- 위치: 브랜드 광고는 상단(HOME_BRAND_TOP), 하단(HOME_BRAND_BOTTOM). 기획전 카드는 한 페이지 2장이라 page = ceil(position / 2).
+-- 노출 = 절반 이상이 1초 넘게 보임. 화면 방문 1번에 배너당 1번만 보낸다(Frontend#95).
+CREATE OR REPLACE VIEW analytics.v_banner_events AS
+SELECT
+    event_id, occurred_at, day, event_type, visitor_id, member_id, banner_id, slot, position,
+    if(slot = 'HOME_EXHIBITION', intDiv(position + 1, 2), 0) AS page,
+    multiIf(slot = 'HOME_BRAND_TOP', '상단 (추천 상품 아래)', slot = 'HOME_BRAND_BOTTOM', '하단 (Today''s Brand 아래)',
+            slot = 'HOME_EXHIBITION', concat(toString(page), '페이지'), slot = 'HOME_HERO', '메인 배너', '알 수 없음') AS place
+FROM analytics.v_behavior_events
+WHERE event_type IN ('BANNER_IMPRESSION', 'BANNER_CLICK') AND banner_id != '';
+
+-- 배너 클릭 1건이 한 행이다. bought = 로그인한 클릭이고, 클릭 뒤 24시간 안에 같은 회원의 결제 성공이 있다.
+-- 팀원 PoC(Infra feat/#90 local/business-demo)와 같은 정의다.
+--   클릭 후 구매 전환율 = bought 클릭 ÷ 로그인 클릭. 비로그인 클릭은 분모에서 뺀다(결제는 로그인해야 한다).
+--   한 주문이 그 앞 24시간 안의 여러 배너 클릭을 모두 전환으로 만든다(클릭마다 따로 본다).
+--   공통 정의의 '마지막 행동 하나에만 귀속'과 다르다. M2 에서 정하면 따라 고친다.
+CREATE OR REPLACE VIEW analytics.v_banner_clicks AS
+SELECT
+    c.event_id AS event_id, c.occurred_at AS occurred_at, c.day AS day, c.member_id AS member_id,
+    c.banner_id AS banner_id, c.slot AS slot, c.position AS position, c.page AS page, c.place AS place,
+    toUInt8(c.member_id != '' AND countIf(p.occurred_at >= c.occurred_at AND p.occurred_at < c.occurred_at + toIntervalHour(24)) > 0) AS bought
+FROM (SELECT * FROM analytics.v_banner_events WHERE event_type = 'BANNER_CLICK') AS c
+LEFT JOIN analytics.v_payments AS p ON p.member_id = c.member_id AND c.member_id != ''
+GROUP BY c.event_id, c.occurred_at, c.day, c.member_id, c.banner_id, c.slot, c.position, c.page, c.place;
 
 -- 대조 ----------------------------------------------------------------------------------------
 
