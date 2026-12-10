@@ -1,45 +1,552 @@
 {
   "uid": "business",
-  "title": "07 · 비즈니스 지표",
-  "description": "ClickHouse 분석 저장소(analytics)를 읽는다. 지금은 적재 상태 확인 패널만 있고, 매출·쿠폰·상품군·퍼널 패널은 S3·C3·P3·F2 에서 추가한다.",
+  "title": "07 비즈니스 개요",
+  "description": "운영자용 비즈니스 지표의 첫 화면. 큰 카드를 누르면 같은 기간으로 상세 대시보드가 열린다. 데이터는 ClickHouse 분석 저장소(analytics)만 읽는다.",
   "schemaVersion": 41,
   "version": 1,
   "editable": false,
   "refresh": "5m",
-  "time": {"from": "now-7d", "to": "now"},
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
   "timezone": "browser",
-  "tags": ["shoppinglive", "local", "business"],
+  "tags": [
+    "shoppinglive",
+    "local",
+    "business"
+  ],
+  "links": [
+    {
+      "title": "비즈니스 지표",
+      "type": "dashboards",
+      "tags": [
+        "business"
+      ],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
   "panels": [
     {
       "id": 1,
-      "title": "토픽별 raw 도착",
-      "description": "기간과 관계없이 지금까지 쌓인 전체 건수다. 중복 전송은 건수에만 포함되고 이벤트 수(근사값)에서는 빠진다.",
-      "type": "table",
-      "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
-      "gridPos": {"x": 0, "y": 0, "w": 16, "h": 8},
+      "title": "GMV",
+      "description": "선택 기간 결제 성공(PaymentSucceeded) 금액(paidAmount, 할인 뒤) 합. 한 결제 묶음이 1건. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 6
+      },
       "targets": [
         {
           "refId": "A",
-          "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime) AS `GMV`, sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded' AND NOT (occurred_at >= $__fromTime)) AS `직전 기간`, round(100 * (`GMV` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted') AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyKRW",
+          "decimals": 1,
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      },
+      "links": [
+        {
+          "title": "매출 상세",
+          "url": "/d/business-sales?${__url_time_range}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "순매출",
+      "description": "GMV에서 같은 기간에 완료된 환불(RefundCompleted의 refundedAmount)을 뺀 금액. 환불은 완료 시각의 기간에 잡힌다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT (sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime) - sumIf(JSONExtractInt(message, 'payload', 'refundedAmount'), event_type = 'RefundCompleted' AND occurred_at >= $__fromTime)) AS `순매출`, (sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded' AND NOT (occurred_at >= $__fromTime)) - sumIf(JSONExtractInt(message, 'payload', 'refundedAmount'), event_type = 'RefundCompleted' AND NOT (occurred_at >= $__fromTime))) AS `직전 기간`, round(100 * (`순매출` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted') AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyKRW",
+          "decimals": 1,
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      },
+      "links": [
+        {
+          "title": "매출 상세",
+          "url": "/d/business-sales?${__url_time_range}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "객단가",
+      "description": "GMV ÷ 결제 성공 건수(결제 묶음 수). 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 분모가 0이면 -. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT round(sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime) / nullIf(countIf(event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime), 0)) AS `객단가`, round(sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), event_type = 'PaymentSucceeded' AND NOT (occurred_at >= $__fromTime)) / nullIf(countIf(event_type = 'PaymentSucceeded' AND NOT (occurred_at >= $__fromTime)), 0)) AS `직전 기간`, round(100 * (`객단가` - `직전 기간`) / nullIf(`직전 기간`, 0), 1) AS `직전 대비 %` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted') AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyKRW",
+          "decimals": 1,
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      },
+      "links": [
+        {
+          "title": "매출 상세",
+          "url": "/d/business-sales?${__url_time_range}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "구매전환율",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 4
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "#### 방문 → 구매\n\n**2단계(행동 로그 수집 뒤)에 추가**\n\n홈 방문, 상품 상세, 구매 클릭, 주문 완료까지의 단계별 전환. 퍼널 상세 대시보드와 함께 들어온다."
+      }
+    },
+    {
+      "id": 6,
+      "title": "광고 배너 클릭률",
+      "type": "text",
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 4
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "#### 배너 자리별 클릭 → 구매\n\n**3단계(배너 기능 뒤)에 추가**\n\n배너 자리(상단, 하단)별 클릭률과 클릭 뒤 구매 전환."
+      }
+    },
+    {
+      "id": 7,
+      "title": "일별 GMV (이번 기간 vs 직전 기간)",
+      "description": "서울 날짜별 결제 성공 금액. 점선은 직전 같은 길이 기간을 이번 기간 날짜에 겹쳐 그린 것. 계산은 M2 회의 안건(Backend#477)의 추천안 기준이고, 매출, 쿠폰 지표 뷰(S2, C2)가 생기면 그 뷰를 읽도록 바꾼다.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 18,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT toStartOfDay(if(occurred_at >= $__fromTime, occurred_at, occurred_at + toIntervalSecond(dateDiff('second', $__fromTime, $__toTime))), 'Asia/Seoul') AS time, sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), occurred_at >= $__fromTime) AS `이번 기간`, sumIf(JSONExtractInt(message, 'payload', 'paidAmount'), NOT (occurred_at >= $__fromTime)) AS `직전 기간` FROM (SELECT event_type, occurred_at, message FROM analytics.events_raw WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded' AND occurred_at >= $__fromTime - toIntervalSecond(dateDiff('second', $__fromTime, $__toTime)) AND occurred_at < $__toTime LIMIT 1 BY event_id) GROUP BY time ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyKRW",
+          "noValue": "-",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "gray"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "links": [
+        {
+          "title": "매출 상세",
+          "url": "/d/business-sales?${__url_time_range}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "마지막 반영",
+      "description": "분석 저장소에 가장 최근에 들어온 이벤트의 도착 시각. 오래됐으면 적재가 멈췄는지 아래 적재 상태를 본다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 10,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT toUnixTimestamp64Milli(max(received_at)) AS `마지막 반영` FROM analytics.events_raw"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeFromNow",
+          "decimals": 0,
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 9,
+      "type": "row",
+      "title": "데이터 적재 상태",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 101,
+      "title": "토픽별 raw 도착",
+      "description": "기간과 관계없이 지금까지 쌓인 전체 건수다. 중복 전송은 건수에만 포함되고 이벤트 수(근사값)에서는 빠진다.",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 16,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
           "rawSql": "SELECT topic AS `토픽`, count() AS `건수`, uniq(event_id) AS `이벤트 수(근사)`, max(received_at) AS `마지막 도착` FROM analytics.events_raw GROUP BY topic ORDER BY topic"
         }
       ],
-      "fieldConfig": {"defaults": {}, "overrides": []}
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
     },
     {
-      "id": 2,
+      "id": 102,
       "title": "적재 실패(DLQ)",
       "description": "선택한 기간에 raw 에 넣지 못한 메시지 수. 사유는 analytics.events_dlq 의 error 컬럼에 있다.",
       "type": "stat",
-      "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
-      "gridPos": {"x": 16, "y": 0, "w": 8, "h": 8},
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 19,
+        "w": 8,
+        "h": 8
+      },
       "targets": [
         {
           "refId": "A",
-          "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
@@ -49,7 +556,19 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
         },
         "overrides": []
       }
