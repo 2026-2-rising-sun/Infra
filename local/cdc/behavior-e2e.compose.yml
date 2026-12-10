@@ -1,0 +1,23 @@
+# docker-compose.yml 위에 덧씌워 행동 로그 도착 확인(L6) 스택을 만든다. behavior_e2e.py 가 함께 쓴다.
+# Catalog DB 하나와, 같은 네트워크에서 kafka:9092 를 읽는 ClickHouse 를 더한다. ClickHouse 포트는 열지 않는다(exec 로만 쓴다).
+services:
+  postgres:
+    environment:
+      POSTGRES_MULTIPLE_DATABASES: catalog
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cdc_smoke -d catalog"]
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8  # k8s/overlays/dev/datatier/clickhouse.yaml 과 같은 버전
+    environment:
+      CLICKHOUSE_DB: analytics  # k8s 와 같게 analytics DB 를 만든다
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "-q", "SELECT 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - cdc-clickhouse:/var/lib/clickhouse
+volumes:
+  cdc-clickhouse:
