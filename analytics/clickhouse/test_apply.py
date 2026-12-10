@@ -121,7 +121,8 @@ class MetricViewTest(unittest.TestCase):
                                               'v_ingest_status', 'v_metric_reconcile', 'v_products', 'v_skus', 'v_payment_items',
                                               'v_behavior_events', 'v_visitor_members', 'v_funnel_people', 'v_funnel_daily',
                                               'v_payment_attempts', 'v_refund_items', 'v_member_first_payment',
-                                              'v_banner_events', 'v_banner_clicks', 'v_copy_events', 'v_copy_clicks'})
+                                              'v_banner_events', 'v_banner_clicks', 'v_copy_events', 'v_copy_clicks',
+                                              'v_coupon_holdout_activity'})
 
     def test_raw_events_are_counted_once(self):
         # Kafka 엔진은 최소 한 번 전달이다. 이벤트 행을 raw 에서 바로 읽는 뷰는 event_id 로 한 번만 센다.
@@ -223,6 +224,16 @@ class MetricViewTest(unittest.TestCase):
         self.assertIn("c.member_id != '' AND countIf(", clicks)  # 비로그인 클릭은 전환이 아니다
         self.assertIn('c.occurred_at + toIntervalHour(24)', clicks)
         self.assertIn('p.product_id = c.product_id OR p.product_id = 0', clicks)  # 그 상품의 결제만, 이전 결제는 퍼널과 같이
+
+    def test_coupon_holdout_matches_backend_rule(self):
+        # Backend ADR 0484 와 같은 칸 번호여야 Backend 가 쿠폰을 막은 회원과 화면의 비교군이 같다.
+        # 키와 비율은 인자로 받는다. 값을 저장하면 Backend 설정과 어긋나도 뷰에서 보이지 않는다.
+        view = metric_views()['v_coupon_holdout_activity']
+        self.assertIn("reinterpretAsUInt64(reverse(substring(SHA256(concat({key:String}, ':', member_id)), 1, 8))) % 10000 AS bucket", view)
+        self.assertIn('bucket < least({percent:UInt8}, 100) * 100', view)
+        for name in ['v_behavior_events', 'v_payments', 'v_coupon_issues']:  # 제외 회원이 빠진 뷰만 읽는다
+            self.assertIn(f'FROM analytics.{name}', view, name)
+        self.assertNotIn('events_raw', view)
 
     def test_views_only_read_views_defined_above(self):
         # 새 ClickHouse 에 처음 적용하면 뒤에서 만드는 뷰를 읽는 뷰는 실패한다(다시 적용할 때는 이미 있어서 통과해 버린다).
