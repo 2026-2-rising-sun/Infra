@@ -129,6 +129,27 @@ python3 local/cdc/outbox.py register --name catalog-behavior-outbox --database c
   --role catalog_behavior_cdc --topic catalog.behavior.v1
 ```
 
+### Catalog 행동 로그 (Infra#78)
+
+Backend#479가 Catalog DB에 `event_outbox`(V8)를 만들고 행동 기록을 `catalog.behavior.v1` 토픽 행으로 넣는다. Catalog는 공통 relay를 쓰지 않고, 앱 설정 `shoppinglive.outbox.relay.excluded-topics`에도 이 토픽을 넣어 두었다.
+
+| 순서 | 할 일 |
+|---|---|
+| 1 | 토픽 준비: `catalog.behavior.v1`(6 partitions)이 `topics.tsv`, k8s `kafka.yaml`에 있다. `kafka-init`을 다시 돌리거나 Strimzi가 만든다 |
+| 2 | Catalog Flyway V8 적용 확인(`event_outbox` 존재) |
+| 3 | 위 명령으로 `catalog_behavior_cdc` 역할과 publication 준비(DB `catalog`) |
+| 4 | `--validate-only` 뒤 등록. 상태는 `curl -fsS http://127.0.0.1:18083/connectors/catalog-behavior-outbox/status` |
+
+실제 Catalog V8 DDL로 확인할 때:
+
+```sh
+python3 local/cdc/outbox_smoke.py --project kafka-cdc-smoke-<고유 접미사> \
+  --name catalog-behavior-outbox --role catalog_behavior_cdc --topic catalog.behavior.v1 \
+  --schema <Backend>/services/catalog-service/src/main/resources/db/migration/V8__event_outbox.sql
+```
+
+- 행 보관: CDC는 `published_at`을 채우지 않는다. 중복 제거 기준(`event_id` UNIQUE)을 지키려면 최소 24시간(추천 7일) 보관한다. 자동 삭제는 아직 넣지 않았다. 넣을 때는 slot의 `confirmed_flush_lsn`이 지난 행만 지운다는 근거를 먼저 정한다(위 '감시·보관·장애 복구').
+
 ### 서비스 DB 설정 변경 내역
 
 | 위치 | 설정 | 상태 |
