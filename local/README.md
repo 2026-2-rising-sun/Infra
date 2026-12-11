@@ -44,7 +44,7 @@ Infra #58과 [Backend #379](https://github.com/2026-2-rising-sun/Backend/pull/37
 
 Backend payment-service 를 `local` 프로필로 띄우면 결제 승인을 실제 토스 대신 여기로 보낸다. 실제 토스 테스트 환경은 Backend 를 `local,toss-real` 프로필로 띄울 때만 쓴다.
 
-| 승인 요청의 paymentKey | 응답 |
+| 승인 요청의 paymentKey (`pk-<시나리오>` 또는 `pk-<시나리오>-<아무값>`) | 응답 (orderId·금액은 요청 값, `pk-mismatch` 금액만 1) |
 |---|---|
 | 아래 시나리오 키가 아닌 값 | 요청한 orderId·금액으로 승인(DONE) |
 | `pk-ok` / `pk-decline` / `pk-retry` | 승인 / 거절(403) / 승인 |
