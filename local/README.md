@@ -44,19 +44,19 @@ Infra #58과 [Backend #379](https://github.com/2026-2-rising-sun/Backend/pull/37
 
 Backend payment-service 를 `local` 프로필로 띄우면 결제 승인을 실제 토스 대신 여기로 보낸다. 실제 토스 테스트 환경은 Backend 를 `local,toss-real` 프로필로 띄울 때만 쓴다.
 
-| 승인 요청의 paymentKey | 응답 |
+| 승인 요청의 paymentKey (`pk-<시나리오>` 또는 `pk-<시나리오>-<아무값>`) | 응답 (orderId·금액은 요청 값, `pk-mismatch` 금액만 1) |
 |---|---|
 | 아래 시나리오 키가 아닌 값 | 요청한 orderId·금액으로 승인(DONE) |
 | `pk-ok` / `pk-decline` / `pk-retry` | 승인 / 거절(403) / 승인 |
 | `pk-slow` | 12초 뒤 승인 |
-| `pk-5xx` | 승인 500 뒤 첫 조회에서 승인 상태 생성, 이후 조회·취소는 저장된 상태 사용 |
-| `pk-mismatch` | 금액이 다른 승인 → Backend 가 보상 취소, 이후 조회에 취소 내역 반영 |
+| `pk-5xx` | 승인 500. 요청한 orderId·금액을 DONE 상태로 저장해 이후 조회·취소는 승인된 결제로 응답 |
+| `pk-mismatch` | 금액 1로 승인 → Backend 가 보상 취소, 이후 조회에 취소 내역 반영 |
 
-시나리오 키는 orderId 회차 `-1`(`pk-retry` 만 `-2`) 기준이다. 시나리오별 순서와 기대 결과는 Backend `services/payment-service/local/README.md` 에 있다. 요청 기록은 `curl localhost:59080/__admin/requests` 로 보고 `curl -X DELETE localhost:59080/__admin/requests` 로 지운다. 응답 정의를 바꿨다면 `docker compose -f local/docker-compose.yml restart toss-mock`.
+시나리오 키는 `pk-<시나리오>`(예: `pk-slow`)와 `pk-<시나리오>-<아무값>`(예: `pk-slow-<uuid>`)이 모두 맞는다. Payment DB는 paymentKey가 유일해야 하므로 실제 Core·Payment를 거치는 반복 실행에는 `pk-<시나리오>-<uuid>`를 쓴다. 승인 응답과 저장 상태의 paymentKey·orderId·금액은 요청 값을 따른다(`pk-mismatch`의 금액만 1로 고정). 시나리오별 순서와 기대 결과는 Backend `services/payment-service/local/README.md` 에 있다. 요청 기록은 `curl localhost:59080/__admin/requests` 로 보고 `curl -X DELETE localhost:59080/__admin/requests` 로 지운다. 응답 정의를 바꿨다면 `docker compose -f local/docker-compose.yml restart toss-mock`.
 
 일반 키의 승인·조회·취소는 WireMock state extension에 결제별 상태를 보관한다. 부분 취소는 잔액을 줄이고 내역을 누적하며 금액 없는 취소는 남은 잔액을 취소한다. 같은 `Idempotency-Key`의 취소는 처음 응답을 재생한다. 이미 전액 취소한 결제는 400, 존재하지 않는 결제는 404다. 위 시나리오 매핑은 일반 매핑보다 우선한다. Dockerfile은 Maven Central에서 고정 버전 확장을 받아 이미지에 넣는다.
 
-이 Mock의 상태는 메모리에만 있어 재시작하면 사라진다. Compose는 확장 기본값인 3600초를 명시하며 마지막 쓰기부터 해당 시간이 지나면 컨텍스트가 만료된다. 동시 취소는 읽기와 갱신이 원자적이지 않아 잔액 갱신을 유실할 수 있으며 같은 멱등 키의 동시 요청도 두 번 반영될 수 있다. 요청값 검증이나 실제 토스 API의 모든 오류는 구현하지 않았으므로 유효한 금액과 단순 문자열을 사용하는 로컬 개발용이다. 같은 paymentKey를 재승인하면 이전 취소 목록이 남을 수 있으므로 새 키를 사용한다.
+이 Mock의 상태는 메모리에만 있어 재시작하면 사라진다. Compose는 확장 기본값인 3600초를 명시하며 마지막 쓰기부터 해당 시간이 지나면 컨텍스트가 만료된다. 동시 취소는 읽기와 갱신이 원자적이지 않아 잔액 갱신을 유실할 수 있으며 같은 멱등 키의 동시 요청도 두 번 반영될 수 있다. 요청값 검증이나 실제 토스 API의 모든 오류는 구현하지 않았으므로 유효한 금액과 단순 문자열을 사용하는 로컬 개발용이다. 같은 paymentKey를 재승인하면 이전 취소 목록이 남을 수 있으므로 새 키를 사용한다. `pk-5xx` 조회도 이 컨테이너가 받은 승인 요청의 저장 상태를 읽으므로, 승인 없이 조회하거나 재시작·만료 뒤 조회하면 404다.
 
 장애를 주입하려면 WireMock admin API에 우선순위 1의 503 stub을 추가하고, 실험 후 응답의 `id`로 삭제한다. 지연된 오류는 `response`에 `"fixedDelayMilliseconds":12000`을 추가한다.
 
