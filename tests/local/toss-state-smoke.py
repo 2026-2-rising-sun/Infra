@@ -81,19 +81,45 @@ def scenario(prefix, amount=4321):
 
 
 # 시나리오 키는 접두어로 고르고 요청 값을 돌려준다(#122).
-key, order_id, status, payment = scenario('pk-ok')
-assert status == 200 and (payment['paymentKey'], payment['orderId'], payment['totalAmount']) == (key, order_id, 4321)
-status, payment, _ = call('GET', f'/v1/payments/{key}')
-assert status == 200 and (payment['orderId'], payment['totalAmount']) == (order_id, 4321)
+# 기본 confirm도 요청 값을 돌려주므로 시나리오 매핑만 내는 고정 approvedAt으로 매핑을 구분한다.
+FIXED_APPROVED_AT = '2026-11-16T10:00:00+09:00'
+
+
+def echoed(prefix, amount=4321):
+    key, order_id, status, payment = scenario(prefix, amount)
+    assert status == 200 and payment['approvedAt'] == FIXED_APPROVED_AT
+    assert (payment['paymentKey'], payment['orderId'], payment['totalAmount']) == (key, order_id, amount)
+    status, payment, _ = call('GET', f'/v1/payments/{key}')
+    assert status == 200 and (payment['orderId'], payment['totalAmount']) == (order_id, amount)
+
+
+echoed('pk-ok')
+echoed('pk-retry')
+if os.environ.get('TOSS_MOCK_SLOW') == '1':  # 12초 지연이라 기본은 건너뛴다
+    echoed('pk-slow')
 key, order_id, status, payment = scenario('pk-decline')
 assert status == 403 and payment['code'] == 'REJECT_CARD_PAYMENT'
+status, payment, _ = call('GET', f'/v1/payments/pk-5xx-{uuid.uuid4().hex}')
+assert status == 404 and payment['code'] == 'NOT_FOUND_PAYMENT'  # 승인 요청이 없으면 상태도 없다
 key, order_id, status, payment = scenario('pk-5xx')
 assert status == 500
 status, payment, _ = call('GET', f'/v1/payments/{key}')
 assert status == 200 and payment['status'] == 'DONE'
 assert (payment['orderId'], payment['totalAmount']) == (order_id, 4321)
 key, order_id, status, payment = scenario('pk-mismatch')
+assert status == 200 and payment['approvedAt'] == FIXED_APPROVED_AT
+assert payment['orderId'] == order_id and payment['totalAmount'] == 1
+status, payment, _ = call('GET', f'/v1/payments/{key}')
 assert status == 200 and payment['orderId'] == order_id and payment['totalAmount'] == 1
 key, order_id, status, payment = scenario('pk-okay', 7)
-assert status == 200 and payment['approvedAt'] != '2026-11-16T10:00:00+09:00'  # 기본 confirm
+assert status == 200 and payment['approvedAt'] != FIXED_APPROVED_AT  # 기본 confirm
+
+# 고정 키 하위 호환(Backend payment.http 값).
+for key, order_id in (('pk-ok', 'OD-LOCAL-OK-1'), ('pk-retry', 'OD-LOCAL-DECLINE-2')):
+    status, payment, _ = call('POST', '/v1/payments/confirm', {
+        'paymentKey': key, 'orderId': order_id, 'amount': 30000,
+    })
+    assert status == 200 and payment['paymentKey'] == key and payment['orderId'] == order_id
+    status, payment, _ = call('GET', f'/v1/payments/{key}')
+    assert status == 200 and payment['orderId'] == order_id
 print('PASS')
