@@ -69,4 +69,31 @@ status, payment, _ = call('POST', '/v1/payments/confirm', {
     'paymentKey': 'pk-5xx', 'orderId': 'x', 'amount': 10000,
 })
 assert status == 500 and payment['code'] == 'FAILED_INTERNAL_SYSTEM_PROCESSING'
+
+
+def scenario(prefix, amount=4321):
+    key = f'{prefix}-{uuid.uuid4().hex}'
+    order_id = 'od-' + uuid.uuid4().hex[:8]
+    status, payment, _ = call('POST', '/v1/payments/confirm', {
+        'paymentKey': key, 'orderId': order_id, 'amount': amount,
+    })
+    return key, order_id, status, payment
+
+
+# 시나리오 키는 접두어로 고르고 요청 값을 돌려준다(#122).
+key, order_id, status, payment = scenario('pk-ok')
+assert status == 200 and (payment['paymentKey'], payment['orderId'], payment['totalAmount']) == (key, order_id, 4321)
+status, payment, _ = call('GET', f'/v1/payments/{key}')
+assert status == 200 and (payment['orderId'], payment['totalAmount']) == (order_id, 4321)
+key, order_id, status, payment = scenario('pk-decline')
+assert status == 403 and payment['code'] == 'REJECT_CARD_PAYMENT'
+key, order_id, status, payment = scenario('pk-5xx')
+assert status == 500
+status, payment, _ = call('GET', f'/v1/payments/{key}')
+assert status == 200 and payment['status'] == 'DONE'
+assert (payment['orderId'], payment['totalAmount']) == (order_id, 4321)
+key, order_id, status, payment = scenario('pk-mismatch')
+assert status == 200 and payment['orderId'] == order_id and payment['totalAmount'] == 1
+key, order_id, status, payment = scenario('pk-okay', 7)
+assert status == 200 and payment['approvedAt'] != '2026-11-16T10:00:00+09:00'  # 기본 confirm
 print('PASS')
