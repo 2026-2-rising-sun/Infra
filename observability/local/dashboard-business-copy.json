@@ -23,7 +23,7 @@
       "tags": [
         "business"
       ],
-      "asDropdown": false,
+      "asDropdown": true,
       "includeVars": true,
       "keepTime": true
     }
