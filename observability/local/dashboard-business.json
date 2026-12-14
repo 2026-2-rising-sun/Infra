@@ -32,7 +32,7 @@
     {
       "id": 1,
       "title": "GMV",
-      "description": "선택 기간 결제 성공(PaymentSucceeded) 금액(paidAmount, 할인 뒤) 합. 한 결제 묶음이 1건. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "description": "선택 기간 결제 성공(PaymentSucceeded) 금액(paidAmount, 할인 뒤) 합. 한 결제 묶음이 1건. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -146,7 +146,7 @@
     {
       "id": 2,
       "title": "순매출",
-      "description": "GMV에서 같은 기간에 완료된 환불(RefundCompleted의 refundedAmount)을 뺀 금액. 환불은 완료 시각의 기간에 잡힌다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 날짜 기준은 환불 완료일이다(지난 기간 판매가 이번 기간에 환불되면 이번 기간에서 빠진다). 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "description": "GMV에서 같은 기간에 완료된 환불(RefundCompleted의 refundedAmount)을 뺀 금액. 환불은 완료 시각의 기간에 잡힌다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 날짜 기준은 환불 완료일이다(지난 기간 판매가 이번 기간에 환불되면 이번 기간에서 빠진다). 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -260,7 +260,7 @@
     {
       "id": 3,
       "title": "객단가",
-      "description": "GMV ÷ 결제 성공 건수(결제 묶음 수). 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "description": "GMV ÷ 결제 성공 건수(결제 묶음 수). 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -374,7 +374,7 @@
     {
       "id": 4,
       "title": "쿠폰 사용률",
-      "description": "선택 기간에 발급된 쿠폰(CouponIssued) 중, 같은 회원이 그 쿠폰으로 결제(PaymentSucceeded의 couponId)한 비율. 발급 뒤 지금까지의 사용을 센다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 발급 1건 = 회원과 쿠폰 한 쌍. 발급 뒤 지금까지의 사용을 세므로 이번 기간 발급분은 아직 쓸 시간이 짧아 직전 기간보다 낮게 나오기 쉽다. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "description": "선택 기간에 발급된 쿠폰(CouponIssued) 중, 같은 회원이 그 쿠폰으로 결제(PaymentSucceeded의 couponId)한 비율. 발급 뒤 지금까지의 사용을 센다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 발급 1건 = 회원과 쿠폰 한 쌍. 발급 뒤 지금까지의 사용을 세므로 이번 기간 발급분은 아직 쓸 시간이 짧아 직전 기간보다 낮게 나오기 쉽다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -488,37 +488,203 @@
     {
       "id": 5,
       "title": "구매전환율",
-      "type": "text",
+      "description": "주문 완료 사람 수 ÷ 방문 사람 수. 방문이 0이면 -. 주문 완료 = 구매 클릭 뒤 24시간 안의 같은 회원 결제(같은 상품). 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
       "gridPos": {
         "x": 0,
         "y": 6,
         "w": 12,
-        "h": 4
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT round(100 * uniqExactIf(person, purchased AND day >= d0) / nullIf(uniqExactIf(person, visited AND day >= d0), 0), 1) AS `구매전환율`, round(100 * uniqExactIf(person, purchased AND day < d0) / nullIf(uniqExactIf(person, visited AND day < d0), 0), 1) AS `직전 기간`, round(`구매전환율` - `직전 기간`, 1) AS `직전 대비 %p` FROM analytics.v_funnel_people WHERE day >= d0 - n AND day <= d1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          }
+        ]
       },
       "options": {
-        "mode": "markdown",
-        "content": "#### 방문 → 구매\n\n**2단계(행동 로그 수집 뒤)에 추가**\n\n홈 방문, 상품 상세, 구매 클릭, 주문 완료까지의 단계별 전환. 퍼널 상세 대시보드와 함께 들어온다."
-      }
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical",
+        "text": {
+          "titleSize": 16,
+          "valueSize": 24
+        }
+      },
+      "links": [
+        {
+          "title": "방문과 구매 퍼널",
+          "url": "/d/business-funnel?${__url_time_range}"
+        }
+      ]
     },
     {
       "id": 6,
       "title": "광고 배너 클릭률",
-      "type": "text",
+      "description": "홈 브랜드 광고(상단, 하단) 전체의 클릭 ÷ 노출. 노출 = 배너 절반 이상이 1초 넘게 보임, 화면 방문 1번에 배너당 1번. 직전 기간 = 같은 길이만큼 앞 기간(자동 계산). 노출이 0이면 -. 위치별 비교와 클릭 후 구매 전환율은 홈 광고 배너 화면에서 본다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
       "gridPos": {
         "x": 12,
         "y": 6,
         "w": 12,
-        "h": 4
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT round(100 * sumIf(c, cur) / nullIf(sumIf(i, cur), 0), 2) AS `광고 배너 클릭률`, round(100 * sumIf(c, NOT cur) / nullIf(sumIf(i, NOT cur), 0), 2) AS `직전 기간`, round(`광고 배너 클릭률` - `직전 기간`, 2) AS `직전 대비 %p` FROM (SELECT day >= d0 AS cur, 1 AS i, 0 AS c FROM analytics.v_banner_events WHERE event_type = 'BANNER_IMPRESSION' AND day >= d0 - n AND day <= d1 AND slot IN ('HOME_BRAND_TOP', 'HOME_BRAND_BOTTOM') UNION ALL SELECT day >= d0, 0, 1 FROM analytics.v_banner_clicks WHERE day >= d0 - n AND day <= d1 AND slot IN ('HOME_BRAND_TOP', 'HOME_BRAND_BOTTOM'))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "noValue": "-",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %p"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:%p"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          }
+        ]
       },
       "options": {
-        "mode": "markdown",
-        "content": "#### 배너 자리별 클릭 → 구매\n\n**3단계(배너 기능 뒤)에 추가**\n\n배너 자리(상단, 하단)별 클릭률과 클릭 뒤 구매 전환."
-      }
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical",
+        "text": {
+          "titleSize": 16,
+          "valueSize": 24
+        }
+      },
+      "links": [
+        {
+          "title": "홈 광고 배너",
+          "url": "/d/business-banners?${__url_time_range}"
+        }
+      ]
     },
     {
       "id": 7,
       "title": "일별 GMV (이번 기간 vs 직전 기간)",
-      "description": "한국 날짜별 결제 성공 금액. 점선은 직전 같은 길이 기간을 이번 기간 날짜에 겹쳐 그린 것. 선택 기간이 걸친 한국 날짜 전체를 하루 단위로 보여 준다. 공통 규칙(리서치 추천값, M2에서 확정)을 따른다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "description": "한국 날짜별 결제 성공 금액. 점선은 직전 같은 길이 기간을 이번 기간 날짜에 겹쳐 그린 것. 선택 기간이 걸친 한국 날짜 전체를 하루 단위로 보여 준다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "timeseries",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -526,7 +692,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 10,
+        "y": 12,
         "w": 18,
         "h": 8
       },
@@ -608,7 +774,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 10,
+        "y": 12,
         "w": 6,
         "h": 8
       },
@@ -674,7 +840,7 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 18,
+        "y": 20,
         "w": 24,
         "h": 1
       }
@@ -689,7 +855,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 21,
         "w": 16,
         "h": 8
       },
@@ -792,7 +958,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 19,
+        "y": 21,
         "w": 8,
         "h": 8
       },
@@ -839,7 +1005,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 29,
         "w": 24,
         "h": 6
       },

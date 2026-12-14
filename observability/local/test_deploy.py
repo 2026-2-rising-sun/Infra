@@ -138,7 +138,7 @@ class BusinessDashboardTest(unittest.TestCase):
 
     def test_empty_values_follow_common_rule(self):
         # 비율은 분모가 0이면 '-', 합계와 건수는 기간에 기록이 없으면 '데이터 없음'.
-        ratio = {"객단가", "쿠폰 사용률", "할인액 비중", "구매전환율", "결제 성공률", "환불률", "재구매율", "구매율 차이", "객단가 차이", "증분 구매자당 쿠폰 비용"}
+        ratio = {"객단가", "쿠폰 사용률", "할인액 비중", "구매전환율", "광고 배너 클릭률", "결제 성공률", "환불률", "재구매율", "구매율 차이", "객단가 차이", "증분 구매자당 쿠폰 비용"}
         for p in self.panels():
             if p["type"] != "stat" or "analytics.v_" not in p["targets"][0]["rawSql"]:
                 continue
@@ -188,7 +188,7 @@ class BusinessDashboardTest(unittest.TestCase):
         variables = {v["name"]: v["query"] for v in d["templating"]["list"]}
         self.assertEqual((variables["holdout_key"], variables["holdout_percent"]), ("coupon-holdout-v1", "10"))
         panels = {p["title"]: p for p in d["panels"] if 200 <= p["id"] < 300}
-        self.assertIn("Backend에서 켠 기간만 의미가 있다", panels["비교군 읽기 전에"]["options"]["content"])
+        self.assertIn("서버에서 켠 기간만 의미가 있다", panels["비교군 읽기 전에"]["options"]["content"])
         sqls = [p["targets"][0]["rawSql"] for p in panels.values() if p.get("targets")]
         self.assertEqual(len(sqls), 5)
         for sql in sqls:
