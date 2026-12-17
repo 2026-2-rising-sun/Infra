@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send the contract owner's three exact JSON examples through a smoke connector.
+"""Send the contract owner's two exact SKU JSON examples through a smoke connector.
 
 Run after smoke.py. This tests transport only, not application producers/consumers.
 """
@@ -50,12 +50,12 @@ def main():
             assert hashlib.sha256(producer_source.read_bytes()).hexdigest() == source["sha256"], "Producer changed: request a fresh manifest"
             verified_sources.append(source)
     expected = []
-    for event_type in ["ProductSnapshotChanged", "SkuSnapshotChanged", "InventorySnapshotChanged"]:
+    for event_type in ["SkuPriceChanged", "SkuInventorySnapshotChanged"]:
         example = args.examples / (event_type + ".json")
         raw = example.read_bytes()
         envelope = json.loads(raw)
         assert envelope["eventType"] == event_type
-        assert envelope["aggregateId"].startswith(("product:", "sku:"))
+        assert envelope["aggregateId"].startswith("sku:")
         event_id = envelope["eventId"]
         producer = None
         if manifest:
@@ -75,7 +75,7 @@ def main():
     for item in expected:
         sql("INSERT INTO event_outbox(event_id,event_type,topic,message_key,payload) VALUES (" +
             ",".join(map(literal, [item["event_id"], item["event_type"], TOPIC, item["key"], item["body"]])) + ");")
-    until(lambda: count() >= before + 3)
+    until(lambda: count() >= before + len(expected))
     total = count()
     messages = kafka("kafka-console-consumer.sh", "--topic", TOPIC, "--from-beginning",
                      "--group", args.project + "-contracts-" + uuid.uuid4().hex,
@@ -92,7 +92,7 @@ def main():
         assert "eventType:" + item["event_type"] in headers, headers
         assert isinstance(json.loads(body), dict)
         del item["body"]
-    report = {"passed": 3, "failed": 0, "skipped": 0, "project": args.project,
+    report = {"passed": len(expected), "failed": 0, "skipped": 0, "project": args.project,
               "scope": "Exact contract examples inserted as infrastructure fixtures; no Backend app execution",
               "manifest_sha256": manifest_sha,
               "revision": None if not manifest else manifest.get("revision"),

@@ -11,7 +11,7 @@ public class FilterOrderSmoke {
     public static void main(String[] args) {
         var filter = new Filter<SourceRecord>();
         filter.configure(Map.of("language", "jsr223.groovy", "condition",
-            "value != null && (value.op == 'c' || value.op == 'r') && value.after != null && value.after.topic == 'commerce.catalog.snapshots.v1'"));
+            "value != null && (value.op == 'c' || value.op == 'r') && value.after != null && value.after.topic == 'commerce.catalog.sku-changes.v1'"));
         var router = new EventRouter<SourceRecord>();
         router.configure(Map.of("table.field.event.id", "event_id", "table.field.event.key", "message_key",
             "route.by.field", "topic", "table.fields.additional.placement",
@@ -37,12 +37,14 @@ public class FilterOrderSmoke {
         }
         if (!failedAsExpected) throw new AssertionError("router did not validate missing payload");
         after.put("topic", "commerce.catalog.snapshots.v1");
+        if (filter.apply(record) != null) throw new AssertionError("legacy topic escaped filter");
+        after.put("topic", "commerce.catalog.sku-changes.v1");
         if (filter.apply(record) == null) throw new AssertionError("catalog insert was filtered");
         envelope.put("op", "u");
         if (filter.apply(record) != null) throw new AssertionError("update escaped filter");
         envelope.put("op", "d");
         if (filter.apply(record) != null) throw new AssertionError("delete escaped filter");
         filter.close(); router.close();
-        System.out.println("PASS 5 transform checks: exclude before schema validation, reversed order rejects schema, include catalog insert, exclude update, exclude delete");
+        System.out.println("PASS 6 transform checks: exclude before schema validation, reversed order rejects schema, exclude legacy topic, include SKU insert, exclude update, exclude delete");
     }
 }
