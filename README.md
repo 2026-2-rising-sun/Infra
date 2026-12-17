@@ -1,68 +1,58 @@
-# Infra
+# ShoppingLive Infra
 
-2026-하반기프로젝트-a팀 Infra 레포지토리입니다.
+ShoppingLive의 로컬 개발 환경과 쿠버네티스 배포 구성을 관리합니다. 서비스 소개와 백엔드 구조는 [Backend](https://github.com/2026-2-rising-sun/Backend)에 있어요.
 
-라이브 커머스 서비스(`shoppinglive`)의 로컬 개발 환경, 쿠버네티스 매니페스트, 인프라 코드를 모아 둔 곳입니다.
-애플리케이션 코드는 별도 레포에 있습니다 — [Backend](https://github.com/2026-2-rising-sun/Backend), [Frontend](https://github.com/2026-2-rising-sun/Frontend).
+[Backend](https://github.com/2026-2-rising-sun/Backend) · [Frontend](https://github.com/2026-2-rising-sun/Frontend) · [Infra 가이드](https://app.notion.com/p/3ec226545d15811087c4c552be01e341)
 
-P2 팀 설명 문서는 [P2 문서 모음](https://app.notion.com/p/3ec226545d158172991cd0137f4c7132)에서 관리합니다.
-전용 로컬 DB와 배포 전 인증 설정은 [P2 Infra 가이드](https://app.notion.com/p/3ec226545d15811087c4c552be01e341)를 참고하세요.
-실행에 필요한 YAML과 스크립트는 이 저장소에서 관리합니다.
-
-## 구조
+## 구성
 
 ```
 Infra/
-├── local/           # 로컬 개발용 Postgres/Redis/Kafka/Elasticsearch (docker compose)
-├── k8s/             # kustomize base + overlays/{dev,perf,demo}
-├── platform/        # kind 에 플랫폼 구성 요소(Gateway API, Envoy Gateway, Strimzi) 설치
-├── terraform/       # AWS 인프라 코드 (골격만)
-├── argocd/          # GitOps 배포 정의 (골격만, 미적용)
-├── observability/   # 로컬 로그·메트릭·트레이스
-├── analytics/       # 비즈니스 지표 ClickHouse 테이블과 Kafka 적재
-├── tests/           # e2e / performance (골격만, 툴 미정)
-└── docs/            # 런북, 성능 측정 기록
+├── local/           Docker Compose 미들웨어, 팀원용 kind 실행
+├── k8s/             kustomize base와 overlays(dev, perf, demo)
+├── platform/        kind 플랫폼 구성(Gateway API, Envoy Gateway, Strimzi)
+├── observability/   로그·메트릭·트레이스
+├── analytics/       ClickHouse 지표 테이블과 Kafka 적재
+├── terraform/       AWS 인프라 (골격)
+├── argocd/          GitOps 배포 (골격)
+├── tests/           E2E·성능 테스트 (골격)
+└── docs/            런북, 성능 측정 기록
 ```
 
-각 디렉터리의 README 에 현재 상태와 결정해야 할 항목을 정리해 뒀습니다.
-로컬 kind 관측 환경의 설치·지표·시나리오·실행 증거는 [1단계 통합 문서](docs/observability-phase1.md)에 정리했습니다. `terraform/`, `argocd/`, `tests/`는 기존 골격입니다.
+## 기술 스택
 
-팀원이 처음 받는 경우 [최초 설치·실행 가이드](local/team/README.md)를 따라 `make setup` → `make start`를 실행합니다. 백엔드 5개·인프라·모니터링을 전용 kind에 설치하고 프론트와 UI까지 연결합니다. 원격 저장소의 고정 커밋을 사용하므로 기존 개발 폴더의 미커밋 파일이 필요하지 않습니다.
+![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-326CE5?style=flat-square&logo=kubernetes&logoColor=white)
+![kind](https://img.shields.io/badge/kind-326CE5?style=flat-square&logoColor=white)
+![Envoy](https://img.shields.io/badge/Envoy_Gateway-AC6199?style=flat-square&logo=envoyproxy&logoColor=white)
+![Kafka](https://img.shields.io/badge/Kafka_(Strimzi)-231F20?style=flat-square&logo=apachekafka&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Elasticsearch](https://img.shields.io/badge/Elasticsearch-005571?style=flat-square&logo=elasticsearch&logoColor=white)
+![ClickHouse](https://img.shields.io/badge/ClickHouse-FFCC01?style=flat-square&logo=clickhouse&logoColor=black)
+![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?style=flat-square&logo=prometheus&logoColor=white)
+![Grafana](https://img.shields.io/badge/Grafana-F46800?style=flat-square&logo=grafana&logoColor=white)
+![Terraform](https://img.shields.io/badge/Terraform-7B42BC?style=flat-square&logo=terraform&logoColor=white)
 
-`make status`는 상태 확인, `make ui`는 Grafana(13000)·Kafka UI(18080)·RedisInsight(15540)만 연결하는 명령입니다. Ctrl+C는 연결만 종료합니다.
+## 시작하기
 
-## 호스트에서 백엔드를 개발하는 경우: Compose
+전체 서비스를 한 번에 띄울 때는 kind를 씁니다. 처음 한 번 `make setup`, 이후에는 `make start`만 실행하면 돼요.
 
 ```sh
-cp local/.env.example local/.env     # 값 채우기
+make setup
+make start
+```
+
+백엔드를 호스트에서 직접 실행할 때는 미들웨어만 Compose로 띄웁니다.
+
+```sh
+cp local/.env.example local/.env
 docker compose -f local/docker-compose.yml up -d
 ```
 
-Postgres(5432, 서비스별 DB) · Redis(6379) · Kafka(29092) · 가짜 토스페이먼츠(59080) · 가짜 2차 PG MOCK_2(59081)가 뜹니다. Catalog 검색용 Elasticsearch(9200, Nori 포함)도 함께 뜹니다.
-Backend 서비스는 호스트에서 직접 실행하고 여기에 붙습니다. 접속 정보는 [`local/README.md`](local/README.md) 참고.
+자세한 준비 과정은 [팀원 설치 가이드](local/team/README.md)와 [Compose 안내](local/README.md)에 있어요.
 
-## 서비스 진입점
+## 문서
 
-별도 API 게이트웨이를 두지 않고 **Gateway API(Envoy Gateway) 의 path 라우팅**으로 5개 서비스를 하나의 엔드포인트로 묶습니다.
-Frontend 는 이 엔드포인트 하나만 호출합니다.
-
-| 경로 | 서비스 | 로컬 포트 |
-|---|---|---|
-| `/api/member/**` | member-service | 8081 |
-| `/api/shopping/**` | shopping-service | 8082 |
-| `/api/commerce/**` | commerce-service | 8083 |
-| `/api/live/**` | live-service | 8084 |
-| `/api/notification/**` | notification-service | 8085 |
-
-쿠버네티스에서는 5개 서비스 모두 컨테이너 포트 **8080** 을 씁니다.
-위 로컬 포트는 한 호스트에 5개를 동시에 띄울 때 충돌을 피하기 위한 것입니다. 자세한 내용은 [`k8s/README.md`](k8s/README.md).
-
-## 매니페스트 확인
-
-```sh
-kubectl kustomize k8s/base
-kubectl kustomize k8s/overlays/dev
-```
-
-PR 마다 `.github/workflows/k8s-validate.yml` 이 세 overlay 를 전부 렌더링해 확인합니다.
-`terraform/` 을 건드리는 PR 은 `terraform-validate.yml` 이 `fmt -check` 와 `validate` 를 돌립니다.
+- [쿠버네티스 구성과 서비스 진입점](k8s/README.md)
+- [관측 환경](docs/observability-phase1.md) · [런북](docs/runbooks/README.md) · [성능 측정](docs/performance/README.md)
+- [P2 문서 모음](https://app.notion.com/p/3ec226545d158172991cd0137f4c7132)
