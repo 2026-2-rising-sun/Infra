@@ -11,16 +11,16 @@ ROOT = Path(__file__).resolve().parent
 class OutboxConfigTest(unittest.TestCase):
     def test_service_config_changes_only_names_database_and_topics(self):
         base = json.loads((ROOT / "connector.json").read_text())
-        config = connector_config("catalog-behavior-outbox", "catalog", "catalog_behavior_cdc", ["catalog.behavior.v1"])
+        config = connector_config("sample-outbox", "sample", "sample_cdc", ["sample.events.v1"])
         changed = {key for key in base if base[key] != config[key]}
         self.assertEqual({"name", "database.dbname", "database.user", "topic.prefix", "slot.name",
                           "publication.name", "predicates.outboxTable.pattern",
                           "transforms.catalogOnly.condition"}, changed)
-        self.assertEqual("catalog_behavior_outbox", config["slot.name"])
-        self.assertEqual("catalog_behavior_outbox", config["publication.name"])
-        self.assertEqual("catalog_behavior_cdc", config["topic.prefix"])
-        self.assertEqual("catalog_behavior_cdc\\.public\\.event_outbox", config["predicates.outboxTable.pattern"])
-        self.assertIn("['catalog.behavior.v1'].contains(value.after.topic)", config["transforms.catalogOnly.condition"])
+        self.assertEqual("sample_outbox", config["slot.name"])
+        self.assertEqual("sample_outbox", config["publication.name"])
+        self.assertEqual("sample_cdc", config["topic.prefix"])
+        self.assertEqual("sample_cdc\\.public\\.event_outbox", config["predicates.outboxTable.pattern"])
+        self.assertIn("['sample.events.v1'].contains(value.after.topic)", config["transforms.catalogOnly.condition"])
         self.assertNotIn("database.password", config)
 
     def test_safety_settings_are_kept(self):
@@ -41,11 +41,11 @@ class OutboxConfigTest(unittest.TestCase):
                 connector_config(*args)
 
     def test_prepare_sql_uses_own_role_and_insert_only_publication(self):
-        text = prepare_sql("catalog-behavior-outbox", "catalog_behavior_cdc")
-        self.assertNotIn("catalog_cdc", text.replace("catalog_behavior_cdc", ""))
+        text = prepare_sql("sample-outbox", "sample_cdc")
+        self.assertNotIn("catalog_cdc", text.replace("sample_cdc", ""))
         self.assertNotIn("core_catalog_outbox", text)
-        self.assertIn("CREATE PUBLICATION catalog_behavior_outbox FOR TABLE public.event_outbox WITH (publish = ''insert'')", text)
-        self.assertIn("GRANT SELECT ON public.event_outbox TO catalog_behavior_cdc;", text)
+        self.assertIn("CREATE PUBLICATION sample_outbox FOR TABLE public.event_outbox WITH (publish = ''insert'')", text)
+        self.assertIn("GRANT SELECT ON public.event_outbox TO sample_cdc;", text)
         self.assertIn("\\getenv cdc_password CDC_DATABASE_PASSWORD", text)
 
 

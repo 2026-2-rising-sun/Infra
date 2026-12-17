@@ -110,7 +110,7 @@ def main():
         assert f"PartitionCount: {partitions}" in info and f"ReplicationFactor: {replicas}" in info, info
         assert "cleanup.policy=" + cleanup in info, info
         assert retention == "-" or "retention.ms=" + retention in info, info
-    checked("topic bootstrap twice is idempotent; 17 topics have explicit partitions/replication/cleanup/retention")
+    checked("topic bootstrap twice is idempotent; 20 topics have explicit partitions/replication/cleanup/retention")
     insert()  # Existing row must be emitted by initial snapshot.
     insert("commerce.refund.requests.v1", malformed=True)
     config = json.loads((ROOT / "connector.json").read_text())
@@ -125,13 +125,13 @@ def main():
     insert()
     until(lambda: offsets(TOPIC) == 2)
     checked("streaming INSERT reaches target topic")
-    for other in ["commerce.catalog.snapshots.v1", "commerce.refund.requests.v1", "commerce.payment-group.v1", "commerce.coupon-info.v1", "commerce.sales-info.v1", "live.broadcast.v1", "payment.refund.results.v1", "payment.execution.results.v1"]:
+    for other in ["commerce.catalog.snapshots.v1", "commerce.refund.requests.v1", "commerce.orders.v1", "commerce.coupon-info.v1", "commerce.sales-info.v1", "live.broadcast.v1", "payment.refund.results.v1", "payment.execution.results.v1"]:
         insert(other, malformed=True)
     sql("INSERT INTO payment_delivery_request(payload) VALUES ('HTTP_ONLY'); UPDATE event_outbox SET attempts=attempts+1; DELETE FROM event_outbox WHERE topic <> 'commerce.catalog.sku-changes.v1';")
     # A following target event is a WAL barrier, so this isn't a timing-only absence assertion.
     insert()
     until(lambda: offsets(TOPIC) == 3)
-    for other in ["commerce.catalog.snapshots.v1", "commerce.refund.requests.v1", "commerce.payment-group.v1", "commerce.coupon-info.v1", "commerce.sales-info.v1", "live.broadcast.v1", "payment.refund.results.v1", "payment.execution.results.v1"]:
+    for other in ["commerce.catalog.snapshots.v1", "commerce.refund.requests.v1", "commerce.orders.v1", "commerce.coupon-info.v1", "commerce.sales-info.v1", "live.broadcast.v1", "payment.refund.results.v1", "payment.execution.results.v1"]:
         assert offsets(other) == 0, other
     assert "core_catalog_cdc.public.event_outbox" not in kafka("kafka-topics.sh", "--list")
     assert "core_catalog_cdc.public.payment_delivery_request" not in kafka("kafka-topics.sh", "--list")

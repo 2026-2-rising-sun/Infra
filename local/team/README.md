@@ -70,7 +70,7 @@ make start
 |---|---|---|
 | 프론트 | http://127.0.0.1:5174 | 로그인 → 상품 구매 → Mock 결제 → 환불, 방송 입장 |
 | Grafana | http://127.0.0.1:13000 | 대시보드의 요청 수·오류·응답시간, Explore의 Loki 로그·Tempo 트레이스 |
-| Kafka UI | http://127.0.0.1:18080 | Topics → `commerce.payment-group.v1`(결제·환불), `commerce.sales-info.v1`(판매정보), `live.broadcast.v1`(방송) → Messages |
+| Kafka UI | http://127.0.0.1:18080 | Topics → `commerce.orders.v1`(결제·환불), `commerce.sales-info.v1`(판매정보), `live.broadcast.v1`(방송) → Messages |
 | RedisInsight | http://127.0.0.1:15540 | 자동 등록된 로컬 Redis → Browser → 키·값·TTL |
 
 상품·방송의 정확한 링크는 실행 결과에 출력됩니다. 기본 테스트 계정은 `user / user`, 판매자는 `seller / seller`입니다. 상품 구매는 주문서 작성 → 통합 결제하기 순서입니다. Mock 결제로 실제 비용이 발생하지 않습니다. 방송 입장·상태·시청자 수는 확인할 수 있지만 stub 영상은 재생되지 않습니다.

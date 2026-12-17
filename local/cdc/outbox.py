@@ -4,9 +4,9 @@
 Core Catalog 커넥터(connector.json)와 같은 Filter → EventRouter 구성을 쓰고,
 서비스마다 커넥터 이름, DB, 전용 역할, slot, publication, 보낼 토픽만 바꾼다.
 
-  python3 local/cdc/outbox.py sql --name catalog-behavior-outbox --role catalog_behavior_cdc
-  python3 local/cdc/outbox.py register --name catalog-behavior-outbox --database catalog \
-      --role catalog_behavior_cdc --topic catalog.behavior.v1 --validate-only
+  python3 local/cdc/outbox.py sql --name sample-outbox --role sample_cdc
+  python3 local/cdc/outbox.py register --name sample-outbox --database sample \
+      --role sample_cdc --topic sample.events.v1 --validate-only
 """
 import argparse
 import json
