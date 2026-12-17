@@ -14,7 +14,7 @@ import uuid
 from register import request
 
 ROOT = Path(__file__).resolve().parent
-TOPIC = "commerce.catalog.snapshots.v1"
+TOPIC = "commerce.catalog.sku-changes.v1"
 
 
 def run(command, *, data=None, timeout=180):
@@ -110,7 +110,7 @@ def main():
         assert f"PartitionCount: {partitions}" in info and f"ReplicationFactor: {replicas}" in info, info
         assert "cleanup.policy=" + cleanup in info, info
         assert retention == "-" or "retention.ms=" + retention in info, info
-    checked("topic bootstrap twice is idempotent; 15 topics have explicit partitions/replication/cleanup/retention")
+    checked("topic bootstrap twice is idempotent; 17 topics have explicit partitions/replication/cleanup/retention")
     insert()  # Existing row must be emitted by initial snapshot.
     insert("commerce.refund.requests.v1", malformed=True)
     config = json.loads((ROOT / "connector.json").read_text())
@@ -125,17 +125,17 @@ def main():
     insert()
     until(lambda: offsets(TOPIC) == 2)
     checked("streaming INSERT reaches target topic")
-    for other in ["commerce.refund.requests.v1", "commerce.payment-group.v1", "commerce.coupon-info.v1", "commerce.sales-info.v1", "live.broadcast.v1", "payment.refund.results.v1", "payment.execution.results.v1"]:
+    for other in ["commerce.catalog.snapshots.v1", "commerce.refund.requests.v1", "commerce.payment-group.v1", "commerce.coupon-info.v1", "commerce.sales-info.v1", "live.broadcast.v1", "payment.refund.results.v1", "payment.execution.results.v1"]:
         insert(other, malformed=True)
-    sql("INSERT INTO payment_delivery_request(payload) VALUES ('HTTP_ONLY'); UPDATE event_outbox SET attempts=attempts+1; DELETE FROM event_outbox WHERE topic <> 'commerce.catalog.snapshots.v1';")
+    sql("INSERT INTO payment_delivery_request(payload) VALUES ('HTTP_ONLY'); UPDATE event_outbox SET attempts=attempts+1; DELETE FROM event_outbox WHERE topic <> 'commerce.catalog.sku-changes.v1';")
     # A following target event is a WAL barrier, so this isn't a timing-only absence assertion.
     insert()
     until(lambda: offsets(TOPIC) == 3)
-    for other in ["commerce.refund.requests.v1", "commerce.payment-group.v1", "commerce.coupon-info.v1", "commerce.sales-info.v1", "live.broadcast.v1", "payment.refund.results.v1", "payment.execution.results.v1"]:
+    for other in ["commerce.catalog.snapshots.v1", "commerce.refund.requests.v1", "commerce.payment-group.v1", "commerce.coupon-info.v1", "commerce.sales-info.v1", "live.broadcast.v1", "payment.refund.results.v1", "payment.execution.results.v1"]:
         assert offsets(other) == 0, other
     assert "core_catalog_cdc.public.event_outbox" not in kafka("kafka-topics.sh", "--list")
     assert "core_catalog_cdc.public.payment_delivery_request" not in kafka("kafka-topics.sh", "--list")
-    checked("7 non-target topics, malformed non-target payloads, HTTP delivery table and UPDATE/DELETE never emitted")
+    checked("8 non-target topics, malformed non-target payloads, HTTP delivery table and UPDATE/DELETE never emitted")
     time.sleep(3)  # offset flush interval is 1s
     dc("stop", "connect")
     insert()
@@ -169,11 +169,11 @@ def main():
     dc("cp", str(ROOT / "FilterOrderSmoke.java"), "connect:/tmp/FilterOrderSmoke.java")
     java_result = dc("exec", "-T", "connect", "java", "-Xmx128m", "-cp",
                      "/kafka/libs/*:/kafka/connect/debezium-connector-postgres/*", "/tmp/FilterOrderSmoke.java")
-    assert "PASS 5 transform checks" in java_result, java_result
-    checked("actual-image Filter/EventRouter order: 5 schema/operation checks", java_result)
+    assert "PASS 6 transform checks" in java_result, java_result
+    checked("actual-image Filter/EventRouter order: 6 schema/operation checks", java_result)
     monitoring = sql((ROOT / "monitor.sql").read_text())
     assert "core_catalog_outbox" in monitoring and "event_outbox" in monitoring
-    assert sql("SELECT count(*) FROM event_outbox WHERE topic='commerce.catalog.snapshots.v1' AND published_at IS NULL;").strip() == "5"
+    assert sql("SELECT count(*) FROM event_outbox WHERE topic='commerce.catalog.sku-changes.v1' AND published_at IS NULL;").strip() == "5"
     checked("slot/WAL/publication/outbox diagnostics execute; CDC leaves published_at unchanged", monitoring)
     summary = {"project": args.project, "checks_passed": len(checks), "failed": 0, "skipped": 0,
                "checks": checks, "scope": "Infrastructure fixtures only; no Backend app or real PG/production validation"}

@@ -4,6 +4,8 @@ commerce.payment-group.v1 3 1 delete -
 commerce.coupon-info.v1 6 1 delete -
 commerce.sales-info.v1 3 1 delete -
 commerce.catalog.snapshots.v1 6 1 delete -
+commerce.catalog.sku-changes.v1 6 1 delete -
+commerce.catalog.sku-changes.v1.catalog.dlt 6 1 delete 2592000000
 catalog.behavior.v1 6 1 delete -
 commerce.refund.requests.v1 3 1 delete -
 commerce.refund.requests.v1.payment.dlt 3 1 delete 2592000000

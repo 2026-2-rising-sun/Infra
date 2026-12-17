@@ -30,7 +30,7 @@
   "transforms.catalogOnly.type": "io.debezium.transforms.Filter",
   "transforms.catalogOnly.predicate": "outboxTable",
   "transforms.catalogOnly.language": "jsr223.groovy",
-  "transforms.catalogOnly.condition": "value != null && (value.op == 'c' || value.op == 'r') && value.after != null && value.after.topic == 'commerce.catalog.snapshots.v1'",
+  "transforms.catalogOnly.condition": "value != null && (value.op == 'c' || value.op == 'r') && value.after != null && value.after.topic == 'commerce.catalog.sku-changes.v1'",
   "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
   "transforms.outbox.predicate": "outboxTable",
   "transforms.outbox.table.field.event.id": "event_id",

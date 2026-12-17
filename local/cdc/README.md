@@ -1,12 +1,12 @@
 # Core Outbox → Catalog CDC
 
-Core `public.event_outbox`의 `topic = commerce.catalog.snapshots.v1` INSERT와 최초 snapshot만 Kafka로 전달한다. 원본 상품/SKU 테이블, `payment_delivery_request`, 환불·결제·알림·Live 행은 발행하지 않는다. Core의 일반 relay와 lease/claim relay에서 이 Catalog 토픽을 제외한 **Backend 변경과 함께** 사용한다. CDC 장애를 relay fallback으로 처리하지 않는다.
+재설계 Core의 `public.event_outbox`에서 `topic = commerce.catalog.sku-changes.v1`인 INSERT와 최초 스냅샷만 Kafka로 전달한다. 기존 `commerce.catalog.snapshots.v1`은 재설계 커넥터의 필터에서 제외한다. 원본 상품/SKU 테이블, `payment_delivery_request`, 환불·결제·알림·Live 행은 발행하지 않는다. Core의 일반 relay와 lease/claim relay에서 이 Catalog 토픽을 제외한 **Backend 변경과 함께** 사용한다. CDC 장애를 relay fallback으로 처리하지 않는다.
 
 [Infra #58](https://github.com/2026-2-rising-sun/Infra/pull/58)은 `main`, [Backend #379](https://github.com/2026-2-rising-sun/Backend/pull/379)는 `dev`에 병합됐다. 아래는 실행 환경별로 적용해야 하는 절차이며, 병합을 connector 등록·실제 배포·운영 연동 완료로 해석하지 않는다. 기존 독립 로컬 검증의 범위는 해당 PR의 검증 기록을 따른다.
 
 ## 토픽과 메시지
 
-`../init/kafka/topics.tsv`가 로컬 목록이며 `k8s/overlays/dev/datatier/kafka.yaml`과 검사한다. 새 업무 토픽은 `commerce.catalog.snapshots.v1`(6 partitions), `commerce.refund.requests.v1`, `payment.refund.results.v1`, `payment.execution.results.v1`(각 3 partitions)이다. 환불 요청을 처리하지 못하면 Payment가 `commerce.refund.requests.v1.payment.dlt`로, 결제·환불 결과를 처리하지 못하면 CommerceCore가 `payment.execution.results.v1.commercecore.dlt`·`payment.refund.results.v1.commercecore.dlt`로 보낸다(각 3 partitions, 보관 30일 `retention.ms=2592000000`). DLT 유입 알림은 [`observability/local/alerts.yml`](../../observability/local/alerts.yml)의 `PaymentDltMessageArrived`다. 기존 `commerce.payment-group.v1`, `commerce.coupon-info.v1`, `commerce.sales-info.v1`, `live.broadcast.v1`은 유지한다. 새 쿠폰 동기화 토픽은 없다. 기존 토픽 삭제·이름 변경과 전역 auto-create 비활성화는 하지 않는다.
+`../init/kafka/topics.tsv`가 로컬 목록이며 `k8s/overlays/dev/datatier/kafka.yaml`과 검사한다. 업무 토픽은 `commerce.catalog.snapshots.v1`과 `commerce.catalog.sku-changes.v1`(각 6 partitions), `commerce.refund.requests.v1`, `payment.refund.results.v1`, `payment.execution.results.v1`(각 3 partitions)이다. 환불 요청을 처리하지 못하면 Payment가 `commerce.refund.requests.v1.payment.dlt`로, 결제·환불 결과를 처리하지 못하면 CommerceCore가 `payment.execution.results.v1.commercecore.dlt`·`payment.refund.results.v1.commercecore.dlt`로 보낸다(각 3 partitions, 보관 30일 `retention.ms=2592000000`). Catalog가 SKU 가격·재고를 처리하지 못하면 `commerce.catalog.sku-changes.v1.catalog.dlt`로 보낸다(6 partitions, 보관 30일). DLT 유입 알림은 [`observability/local/alerts.yml`](../../observability/local/alerts.yml)의 `PaymentDltMessageArrived`다. 기존 `commerce.payment-group.v1`, `commerce.coupon-info.v1`, `commerce.sales-info.v1`, `live.broadcast.v1`은 유지한다. 새 쿠폰 동기화 토픽은 없다. 기존 토픽 삭제·이름 변경과 전역 auto-create 비활성화는 하지 않는다.
 
 단일 broker에서 모든 replica는 1이다. Connect config/offset/status 토픽은 각각 1 partition, replica 1, `cleanup.policy=compact`로 명시한다. 여러 broker로 확장할 때 업무 토픽뿐 아니라 내부 토픽·worker replication factor·min ISR을 함께 검토한다. 로컬 1 broker의 복구 검증은 운영 HA 증명이 아니다. `bootstrap.sh`는 `--if-not-exists`로 생성하며 기존 partition·cleanup 설정은 변경하지 않는다. `topics.tsv` 5번째 열(`retention.ms`, `-`는 브로커 기본값)에 값이 있는 토픽만 매번 `kafka-configs.sh --alter`로 보관 기간을 맞추므로 이미 있던 DLT에도 30일이 반영된다. 그 밖의 설정이 다르면 describe 결과를 확인하고 별도 변경한다. auto-create로 먼저 생긴 토픽은 partition 수가 브로커 기본값으로 남으므로 DLT 토픽은 Backend 배포 전에 만든다.
 
@@ -41,19 +41,19 @@ CDC_POSTGRES_PORT=25432 CDC_KAFKA_PORT=49092 CDC_CONNECT_PORT=28083 \
   --connect-url http://127.0.0.1:28083 --report .local-current/cdc/another.json
 ```
 
-smoke는 `smoke-schema.sql`로 최소한의 Infra fixture 테이블만 만든다. **Backend Flyway/실제 앱 발행·소비 또는 실제 PG 검증이 아니다.** 임의 `InfraSmokeSnapshot` 봉투를 사용하며, 정확한 신규 도메인 이벤트 fixture와 Core → CDC → Catalog 최종 검증은 통합 담당자가 수행한다. 이 스크립트를 실제 앱 DB에 실행하지 않는다.
+smoke는 `smoke-schema.sql`로 최소한의 Infra fixture 테이블만 만든다. **Backend Flyway/실제 앱 발행·소비 또는 실제 PG 검증이 아니다.** 임의 `InfraSmokeSnapshot` 봉투를 사용하며, 실제 재설계 Core → CDC → Kafka 검증은 Backend의 `skuCdcTest`로 수행한다. Catalog의 실제 소비·반영은 별도 통합 단계에서 검증한다. 이 스크립트를 실제 앱 DB에 실행하지 않는다.
 
-계약 담당자의 예시를 같은 독립 connector에 추가로 넣어 원문·key·headers를 검사할 수 있다. `--examples` 폴더는 읽기만 하며 Backend 코드를 수정하지 않는다. 정확한 세 예시를 전송해도 실제 앱이 이 이벤트를 발행/소비했다는 증거는 아니다. 고정 eventId 예시는 새 project에서 한 번만 실행한다.
+계약 담당자의 예시를 같은 독립 connector에 추가로 넣어 원문·key·headers를 검사할 수 있다. `--examples` 폴더는 읽기만 하며 Backend 코드를 수정하지 않는다. `SkuPriceChanged.json`, `SkuInventorySnapshotChanged.json` 두 예시를 전송해도 실제 앱이 이 이벤트를 발행/소비했다는 증거는 아니다. 고정 eventId 예시는 새 project에서 한 번만 실행한다.
 
 ```sh
 python3 local/cdc/verify-fixtures.py --project kafka-cdc-smoke-my-run \
-  --examples /path/to/event-contracts/docs/worklog/plans/active/2026-11-event-contracts/examples \
+  --examples /path/to/sku-event-examples \
   --report .local-current/cdc/contract-fixtures.json
 ```
 
 실제 producer → EventOutbox 직렬화 표본은 `--manifest /path/to/build/cdc-handoff/manifest.json --source-root /path/to/producer-repo`를 추가한다. 도구가 표본 bytes SHA와 현재 producer source SHA를 모두 manifest와 대조하며, 바뀌었으면 새 manifest를 요청하도록 실패한다. 결과에는 manifest SHA·표본/소스 SHA·원본 생성 명령과 그 생성 경로의 대역 범위를 기록한다. 이 검사는 해당 bytes의 실제 PostgreSQL INSERT → Connect → Kafka 전송을 증명하며, 표본 생성 시의 H2/Mockito 대역을 PostgreSQL 업무 트랜잭션이나 실제 앱 발행·소비 증거로 바꾸지 않는다.
 
-확인 항목은 bootstrap 두 번의 멱등성·15개 토픽 설정, Connect config validation/등록, 최초 snapshot과 streaming INSERT, key/봉투 원문/headers, 비대상 7개 토픽·HTTP 테이블 미발행, relay UPDATE/DELETE 미발행, Connect 중단 중 INSERT 후 복구, broker 재시작 후 복구, slot/WAL 진단이다. 비대상 미발행은 후속 Catalog INSERT를 WAL barrier로 삼아 검사한다. 실제 이미지 jar로 `FilterOrderSmoke.java`를 실행해 필수 payload 필드가 없는 비대상 행이 Filter에서 먼저 제거되고 역순이면 EventRouter schema 오류가 나는 것도 확인한다. 비영 종료·timeout·실패를 성공으로 처리하지 않는다.
+확인 항목은 bootstrap 두 번의 멱등성·17개 토픽 설정, Connect config validation/등록, 최초 snapshot과 streaming INSERT, key/봉투 원문/headers, 기존 스냅샷을 포함한 비대상 8개 토픽·HTTP 테이블 미발행, relay UPDATE/DELETE 미발행, Connect 중단 중 INSERT 후 복구, broker 재시작 후 복구, slot/WAL 진단이다. 비대상 미발행은 후속 Catalog INSERT를 WAL barrier로 삼아 검사한다. 실제 이미지 jar로 `FilterOrderSmoke.java`를 실행해 필수 payload 필드가 없는 비대상 행이 Filter에서 먼저 제거되고 역순이면 EventRouter schema 오류가 나는 것도 확인한다. 비영 종료·timeout·실패를 성공으로 처리하지 않는다.
 
 검증 뒤 컨테이너와 볼륨은 남는다. 확인 후 **본인이 만든 project만** 정리한다. `-v`는 사용하지 않는다.
 
@@ -88,8 +88,8 @@ DOCKER_HOST=unix:///Users/junje/.lima/shoppinglive-cdc/sock/docker.sock \
 ### Core DB와 connector 등록
 
 1. **데이터 보존부터 확인한다.** [기본 Compose](../README.md#데이터-보존과-설정-적용)는 PostgreSQL 이름 있는 볼륨을 유지한다. 반면 [k8s dev 설정](../../k8s/overlays/dev/datatier/postgres.yaml)은 `Recreate`·`emptyDir`이므로 현재와 다른 args·env를 적용하면 Pod 교체로 DB·slot/WAL이 사라질 수 있다. 적용 전에 소유자와 백업·복원 계획을 확인한다. `wal_level` 변경에는 서버 재시작이 필요하며, 적용 후 `SHOW wal_level`과 slot/sender 제한을 확인한다. DB 목록을 늘리려고 기존 볼륨을 지우지 않는다.
-2. 토픽을 준비하고 호환 Catalog 소비자와 스키마를 먼저 적용한다. Backend #379의 Core V109·Catalog V5를 포함한 각 서비스의 Flyway migration을 적용하고 Core `event_outbox`를 확인한다. 이어 **모든 Core 인스턴스**에서 일반·lease/claim relay가 Catalog 토픽을 제외하는지 확인한다. connector는 이 확인 전 등록하지 않는다. Infra의 CDC 준비 SQL이 Backend 업무 마이그레이션을 대신하지 않으며, 실제 앱 DB에는 `smoke-schema.sql`을 실행하지 않는다.
-3. 기존 상품·SKU를 채울 때는 Core의 `commercecore.catalog.backfill.enabled=true`를 명시한 기동에서 초기 적재 완료를 확인하고, 이후 기동에서는 해당 설정을 끈다. backfill은 기존 Product/SKU와 삭제 이력을 같은 버전의 Outbox 스냅샷으로 기록한다. Debezium의 `snapshot.mode=initial`은 **이미 Outbox에 있는 행**을 읽는 것이므로 이 초기 적재를 대신하지 않는다. 상품·SKU 변경의 Outbox 기록과 기본 60초 재고 배치는 새 Core 코드에서 동작하므로 connector 등록 뒤 켜는 별도 생산 스위치가 있다고 가정하지 않는다. 전환 중 생성된 Outbox를 보존한다.
+2. 격리 환경에 신규 SKU 토픽을 준비하고 재설계 Core Flyway로 `public.event_outbox`를 만든다. Core 일반·claim relay가 신규 SKU 토픽을 제외하는지 확인한다. 실제 Core DB에는 `smoke-schema.sql`을 실행하지 않는다.
+3. 커넥터를 등록하고 태스크가 RUNNING인 상태에서 Backend `skuCdcTest`를 실행한다. `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_KAFKA_BOOTSTRAP_SERVERS`는 지정한 격리 환경을 가리켜야 한다. 테스트는 실제 Core 가격 변경과 자동 재고 배치로 만든 Outbox 행을 Kafka 레코드와 대조한다. Catalog 소비를 포함한 환경 전환은 별도 검증을 거친다.
 4. Backend migrations 이후 `prepare.sql`을 **해당 DB의 테이블 소유자**로 실행한다. `catalog_cdc`는 LOGIN/REPLICATION·DB 접속·public 사용·Outbox SELECT만 받는다. publication을 직접 생성하므로 connector에는 superuser/테이블 소유권이 필요 없다. 이 SQL은 CDC 권한·publication을 준비하며 업무 스키마를 만들지 않는다.
 5. `docker compose -f local/docker-compose.yml --profile cdc up -d --build`로 이미지/worker를 시작한 뒤 `CDC_DATABASE_PASSWORD`를 로컬 비밀 환경으로 주입해 검증·등록한다. 최초 등록은 자동이 아니다. 기존 worker에 connector가 이미 등록돼 있다면 재시작 시 자동 재개될 수 있으므로, 재전환 전에 등록 상태와 중지 여부부터 확인한다. 예시의 compose exec에는 `-e CDC_DATABASE_PASSWORD`를 지정한다. connector REST config/compact config topic에는 자격증명이 보관되므로 접근을 제한하고 원문 config 응답을 보고서에 출력하지 않는다. k8s에는 Connect Deployment가 없으며, 별도 배포가 필요하다.
 
