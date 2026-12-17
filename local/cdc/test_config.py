@@ -35,12 +35,14 @@ class ConfigurationTest(unittest.TestCase):
             topics[name[1]] = (partitions, replicas, cleanup[1] if cleanup else "delete",
                                retention[1] if retention else "-")
         self.assertEqual(expected, topics)
-        self.assertEqual(15, len(topics))
+        self.assertEqual(17, len(topics))
         for name in ["live.broadcast.v1", "commerce.payment-group.v1", "commerce.coupon-info.v1", "commerce.sales-info.v1", "catalog.behavior.v1"]:
             self.assertIn(name, topics)
+        self.assertEqual((6, 1, "delete", "-"), topics["commerce.catalog.sku-changes.v1"])
         self.assertNotIn("commerce.coupon.events.v1", topics)
         dlts = {name for name in topics if name.endswith(".dlt")}
-        self.assertEqual({"commerce.refund.requests.v1.payment.dlt",
+        self.assertEqual({"commerce.catalog.sku-changes.v1.catalog.dlt",
+                          "commerce.refund.requests.v1.payment.dlt",
                           "payment.execution.results.v1.commercecore.dlt",
                           "payment.refund.results.v1.commercecore.dlt"}, dlts)
         for name in dlts:
@@ -76,7 +78,8 @@ class ConfigurationTest(unittest.TestCase):
         self.assertEqual("public.event_outbox", config["table.include.list"])
         self.assertEqual("disabled", config["publication.autocreate.mode"])
         self.assertEqual("catalogOnly,outbox", config["transforms"])
-        self.assertIn("value.after.topic == 'commerce.catalog.snapshots.v1'", config["transforms.catalogOnly.condition"])
+        self.assertIn("value.after.topic == 'commerce.catalog.sku-changes.v1'", config["transforms.catalogOnly.condition"])
+        self.assertNotIn("commerce.catalog.snapshots.v1", config["transforms.catalogOnly.condition"])
         self.assertEqual("false", config["transforms.outbox.table.expand.json.payload"])
         self.assertEqual("org.apache.kafka.connect.storage.StringConverter", config["value.converter"])
         self.assertEqual("none", config["errors.tolerance"])

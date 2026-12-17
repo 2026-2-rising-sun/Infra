@@ -11,4 +11,4 @@ WHERE pubname = 'core_catalog_outbox';
 SELECT count(*) AS catalog_rows, min(created_at) AS oldest_catalog_row,
        max(created_at) AS newest_catalog_row,
        count(*) FILTER (WHERE published_at IS NULL) AS relay_unmarked_rows
-FROM public.event_outbox WHERE topic = 'commerce.catalog.snapshots.v1';
+FROM public.event_outbox WHERE topic = 'commerce.catalog.sku-changes.v1';

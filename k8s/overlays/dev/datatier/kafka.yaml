@@ -130,6 +130,32 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
+  name: commerce.catalog.sku-changes.v1
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  partitions: 6
+  replicas: 1
+  config:
+    cleanup.policy: delete
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  # Catalog가 처리하지 못한 SKU 가격·재고 이벤트. 보관 30일
+  name: commerce.catalog.sku-changes.v1.catalog.dlt
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  partitions: 6
+  replicas: 1
+  config:
+    cleanup.policy: delete
+    retention.ms: 2592000000
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
   # 행동 로그(Backend#478). Catalog event_outbox 에서 CDC(catalog-behavior-outbox)로 발행한다. key = visitorId
   name: catalog.behavior.v1
   labels:
