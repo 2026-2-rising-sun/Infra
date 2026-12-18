@@ -138,6 +138,7 @@ ANALYTICS_CATALOG_SERVICE_TOKEN="$(jq -r .env.ANALYTICS_CATALOG_SERVICE_TOKEN <B
 - analytics-service는 `analytics_api_reader`와 `CLICKHOUSE_API_PASSWORD`로 붙는다. 연결값은 Backend 로컬 안내를 따른다.
 - 상품 분류는 호스트에서 실행한 Catalog(8082)를 읽는다. 토큰 없이 적용했거나 Catalog가 꺼져 있으면 카테고리 패널만 오류가 난다.
 - raw는 `clickhouse-data` 볼륨에 남는다. 기본 Kafka는 컨테이너를 다시 만들면 메시지를 잃으므로 raw를 Kafka에서 다시 채울 수 없다.
+- Kafka 컨테이너를 다시 만들면 ClickHouse의 Kafka 소비자가 사라진 파티션을 기다리며 멈춘다. 적재가 멈췄으면 `docker restart shoppinglive-clickhouse`로 다시 붙인다. 적재는 발행 뒤 10~15초쯤 걸린다.
 - 뷰 정의와 확인 쿼리는 [ClickHouse 적재](../analytics/clickhouse/README.md)에 있다.
 
 ## Backend 연결 정보
