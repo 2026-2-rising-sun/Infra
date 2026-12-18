@@ -203,8 +203,8 @@ services:
     profiles: ["analytics"]
     restart: unless-stopped
     depends_on:
-      kafka:
-        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       CLICKHOUSE_USER: ${CLICKHOUSE_USER:-shoppinglive}
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-changeme}
