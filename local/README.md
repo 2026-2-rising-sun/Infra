@@ -141,6 +141,29 @@ ANALYTICS_CATALOG_SERVICE_TOKEN="$(jq -r .env.ANALYTICS_CATALOG_SERVICE_TOKEN <B
 - Kafka 컨테이너를 다시 만들면 ClickHouse의 Kafka 소비자가 사라진 파티션을 기다리며 멈춘다. 적재가 멈췄으면 `docker restart shoppinglive-clickhouse`로 다시 붙인다. 적재는 발행 뒤 10~15초쯤 걸린다.
 - 뷰 정의와 확인 쿼리는 [ClickHouse 적재](../analytics/clickhouse/README.md)에 있다.
 
+## 로컬 통합 환경 실행 절차
+
+한 PC에서 쇼핑 → 결제 → 환불 → 판매자 매출 분석을 이어서 확인하는 절차다. 미들웨어는 Compose, Backend 앱 7개와 Frontend(Vite)는 호스트에서 실행한다. `local/team`(kind)은 쓰지 않는다. 샘플 데이터 입력은 `local/sample/seed.py`로 한다(작성 중).
+
+1. 미들웨어와 ClickHouse. `analytics` 프로필은 `kafka-init`이 토픽을 만든 뒤에 뜬다.
+
+   ```sh
+   docker compose --env-file local/.env -f local/docker-compose.yml --profile analytics up -d --wait
+   ANALYTICS_CATALOG_SERVICE_TOKEN="$(jq -r .env.ANALYTICS_CATALOG_SERVICE_TOKEN <Backend>/build/local/msa-auth/env.json)" \
+     python3 analytics/clickhouse/apply.py --local --apply
+   ```
+
+2. Backend 7개를 [Backend 로컬 안내](https://github.com/2026-2-rising-sun/Backend/blob/dev/scripts/local/README.md)대로 실행하되 아래 값을 맞춘다.
+
+   | 환경 변수 | 값 | 이유 |
+   |---|---|---|
+   | `CLICKHOUSE_API_PASSWORD` | `local/.env`의 같은 이름 값 (Compose 기본 `changeme`) | Backend 기본값은 빈 값이라 다르면 매출 분석이 503이다 |
+   | `MEMBER_LOCAL_TEST_ACCOUNTS_ENABLED` | `true` (member 기본값) | 로컬 테스트 구매자·판매자 계정 |
+   | `CATALOG_RANKING_CRON` | `0 * * * * *` | 랭킹 재계산을 매시 5분에서 매분으로 줄인다. 기본 조회수 집계(flush)는 1분 |
+
+3. Frontend: `VITE_TRACKING_ENABLED=true npm run dev:api`처럼 행동 기록 전송을 켠다. 랭킹은 Backend#533 이후 행동 기록에서 집계된다.
+4. 샘플 데이터: `python3 local/sample/seed.py` (작성 중). 두 번 실행해도 상품·쿠폰·주문이 늘지 않는다.
+
 ## Backend 연결 정보
 
 아래 포트·계정은 Backend local 프로필의 기본 연결값과 맞춘다. Infra `local/.env`를 변경했다면 앱을 실행할 셸에도 같은 값을 전달한다. Compose의 `.env`는 호스트에서 실행한 Java 앱의 환경변수를 자동으로 설정하지 않는다. Backend 앱·인증 실행 명령은 [Backend 로컬 안내](https://github.com/2026-2-rising-sun/Backend/blob/dev/scripts/local/README.md)를 따른다.
