@@ -1,6 +1,6 @@
-# 샘플 상품 표 (초안 2, Infra#131)
+# 샘플 상품 표 (담당자 승인됨(2026-12-19), Infra#131)
 
-판매자 이름 = 브랜드명(가상). 브랜드마다 대표 카테고리 1개(홈 브랜드 칩 이동용). 이미지는 Unsplash/Pexels 무료 라이선스(상업적 사용 가능) 사진이며 모두 직접 내려받아 눈으로 보고 상표·읽을 수 있는 문구가 없는지 확인했고 URL 은 HTTP 200 이다.
+판매자 이름 = 브랜드명(가상). 브랜드마다 대표 카테고리 1개(홈 브랜드 칩 이동용). 이미지는 Unsplash/Pexels 무료 라이선스(상업적 사용 가능) 사진이며 모두 직접 내려받아 눈으로 보고 상표·읽을 수 있는 문구가 없는지 확인했고 URL 은 HTTP 200 이다. 상품당 정가는 가장 싼 옵션 기준 하나만 보낸다.
 
 ## 판매자 10곳
 
@@ -21,7 +21,7 @@
 
 | # | 판매자(브랜드) | 상품명 | 카테고리 | 옵션: 판매가 / 재고 | 정가 | 오늘출발 | 이미지 | 출처 |
 |---|---|---|---|---|---|---|---|---|
-| 1 | 소담결 | 비타민C 브라이트닝 세럼 | BEAUTY | 15ml: 16,800원 / 재고 60<br>30ml: 26,000원 / 재고 120<br>30ml 2개 세트: 46,800원 / 재고 40 | 30ml: 34,000원 | O | [Unsplash](https://images.unsplash.com/photo-1576426863848-c21f53c60b19?q=85&fm=jpg&crop=entropy&cs=srgb&w=800) | [출처](https://unsplash.com/photos/WdJ4WnLxyDs) |
+| 1 | 소담결 | 비타민C 브라이트닝 세럼 | BEAUTY | 15ml: 16,800원 / 재고 60<br>30ml: 26,000원 / 재고 120<br>30ml 2개 세트: 46,800원 / 재고 40 | 15ml: 21,000원<br>30ml: 34,000원 | O | [Unsplash](https://images.unsplash.com/photo-1576426863848-c21f53c60b19?q=85&fm=jpg&crop=entropy&cs=srgb&w=800) | [출처](https://unsplash.com/photos/WdJ4WnLxyDs) |
 | 2 | 소담결 | 시카 수분 크림 | BEAUTY | 50ml: 21,000원 / 재고 150<br>100ml: 34,000원 / 재고 3 | 50ml: 26,000원<br>100ml: 42,000원 | - | [Unsplash](https://images.unsplash.com/photo-1763503834047-ac85c4105c0b?q=85&fm=jpg&crop=entropy&cs=srgb&w=800) | [출처](https://unsplash.com/photos/VRnf9ErHwUE) |
 | 3 | 소담결 | 진정 수딩 젤 | BEAUTY | 150ml: 12,900원 / 재고 200 | - | O | [Pexels](https://images.pexels.com/photos/6690241/pexels-photo-6690241.jpeg?auto=compress&cs=tinysrgb&w=800) | [출처](https://www.pexels.com/photo/6690241/) |
 | 4 | 소담결 | 저자극 보습 크림 리치 | BEAUTY | 50ml: 23,000원 / 재고 90<br>80ml: 31,000원 / 재고 70 | - | - | [Pexels](https://images.pexels.com/photos/6690857/pexels-photo-6690857.jpeg?auto=compress&cs=tinysrgb&w=800) | [출처](https://www.pexels.com/photo/6690857/) |

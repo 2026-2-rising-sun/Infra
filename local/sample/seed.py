@@ -161,11 +161,15 @@ def register_products(products, tokens):
 
 
 def wait_on_sale(tokens, expected):
-    """Core 등록이 끝나 READY 가 아니게 될 때까지 기다린다(Core 가 늦으면 Catalog 가 1분마다 다시 등록한다)."""
+    """모든 상품이 ON_SALE 이 될 때까지 기다린다. READY 는 Core 등록 중이라 기다리고(Catalog 가 1분마다 다시 등록한다), 그 밖의 상태는 오류다."""
     deadline = time.time() + 300
     while True:
         by_name = {x['name']: x for t in tokens.values() for x in seller_products(t)}
-        pending = [n for n in expected if by_name.get(n, {}).get('status', 'READY') == 'READY']
+        status = {n: by_name.get(n, {}).get('status', 'READY') for n in expected}
+        stuck = {n: s for n, s in status.items() if s not in ('READY', 'ON_SALE')}
+        if stuck:
+            sys.exit(f'ON_SALE 이 아닌 최종 상태의 상품: {stuck}')
+        pending = [n for n, s in status.items() if s == 'READY']
         if not pending:
             return by_name
         if time.time() > deadline:
@@ -205,7 +209,8 @@ def seed_orders(by_name, products):
             items.append({'skuId': sku['skuId'], 'productVersion': product['version'], 'quantity': quantity})
         order = ok(*call('POST', f'{CORE}/v1/orders', user, {'cartOrder': False, 'items': items},
                          {'X-Idempotency-Key': key('order', label)}), f'주문 {label}')
-        if order['status'] == 'PAID':
+        if order['status'] not in ('DRAFT', 'PENDING'):  # PAID 는 이미 끝났고, PROCESSING·EXPIRED 등은 건드리지 않는다
+            print(f'주문: {label} {order["orderNumber"]} -> {order["status"]} (건너뜀)')
             continue
         checkout = ok(*call('POST', f'{CORE}/v1/orders/{order["orderNumber"]}/checkout', user, {'amount': order['paymentAmount']}), f'checkout {label}')
         window = checkout['paymentWindow']
