@@ -1,0 +1,17 @@
+# 로컬 Compose(analytics 프로필)의 Grafana 가 읽는다. kind 는 observability/local/datasources.yml 을 쓴다.
+# 계정은 analytics/clickhouse/apply.py --local --apply 가 만드는 읽기 전용 grafana_reader 다.
+apiVersion: 1
+datasources:
+  - name: ClickHouse
+    uid: clickhouse
+    type: grafana-clickhouse-datasource
+    isDefault: true
+    jsonData:
+      host: clickhouse
+      port: 8123
+      protocol: http
+      secure: false
+      username: grafana_reader
+      defaultDatabase: analytics
+    secureJsonData:
+      password: $CLICKHOUSE_GRAFANA_PASSWORD

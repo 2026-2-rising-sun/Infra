@@ -117,6 +117,29 @@ docker compose -f local/docker-compose.yml --profile tools up -d
 
 내릴 때 `--profile tools` 를 빼고 `down` 하면 이 두 컨테이너는 남는다. 같이 내리려면 `--profile tools down`.
 
+## 비즈니스 지표 (`analytics` 프로필)
+
+기본 `up` 에는 포함되지 않는다. Kafka 이벤트를 ClickHouse에 쌓아 Grafana와 Backend analytics-service의 판매자 지표로 볼 때 띄운다.
+
+```sh
+docker compose --env-file local/.env -f local/docker-compose.yml --profile analytics up -d --wait
+# 테이블, Kafka 적재, 지표 뷰, 읽기 계정을 만든다. 정의를 바꿨을 때도 다시 실행한다.
+ANALYTICS_CATALOG_SERVICE_TOKEN="$(jq -r .env.ANALYTICS_CATALOG_SERVICE_TOKEN <Backend>/build/local/msa-auth/env.json)" \
+  python3 analytics/clickhouse/apply.py --local --apply
+```
+
+| 컴포넌트 | 이미지 | 주소 |
+|---|---|---|
+| ClickHouse | `clickhouse/clickhouse-server:26.8` | http://localhost:8123 (loopback) |
+| Grafana | `grafana/grafana:12.1.1` + ClickHouse 플러그인 | http://localhost:3300 (loopback) |
+
+- `local/.env`에 `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_GRAFANA_PASSWORD`, `CLICKHOUSE_API_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`를 채운다. 읽기 계정 비밀번호를 바꿨으면 컨테이너를 다시 만들고 `apply.py`를 다시 실행한다.
+- Grafana는 로그인 없이 볼 수 있고(Viewer) `ShoppingLive` 폴더에 비즈니스 대시보드 9개가 있다. 플러그인은 처음 뜰 때 grafana.com에서 받는다.
+- analytics-service는 `analytics_api_reader`와 `CLICKHOUSE_API_PASSWORD`로 붙는다. 연결값은 Backend 로컬 안내를 따른다.
+- 상품 분류는 호스트에서 실행한 Catalog(8082)를 읽는다. 토큰 없이 적용했거나 Catalog가 꺼져 있으면 카테고리 패널만 오류가 난다.
+- raw는 `clickhouse-data` 볼륨에 남는다. 기본 Kafka는 컨테이너를 다시 만들면 메시지를 잃으므로 raw를 Kafka에서 다시 채울 수 없다.
+- 뷰 정의와 확인 쿼리는 [ClickHouse 적재](../analytics/clickhouse/README.md)에 있다.
+
 ## Backend 연결 정보
 
 아래 포트·계정은 Backend local 프로필의 기본 연결값과 맞춘다. Infra `local/.env`를 변경했다면 앱을 실행할 셸에도 같은 값을 전달한다. Compose의 `.env`는 호스트에서 실행한 Java 앱의 환경변수를 자동으로 설정하지 않는다. Backend 앱·인증 실행 명령은 [Backend 로컬 안내](https://github.com/2026-2-rising-sun/Backend/blob/dev/scripts/local/README.md)를 따른다.
@@ -129,6 +152,7 @@ docker compose -f local/docker-compose.yml --profile tools up -d
 | live-service | `live` | 8084 |
 | notification-service | `notification` | 8085 |
 | payment-service | `payment` | 8086 |
+| analytics-service | 없음 (Kafka와 ClickHouse만 사용) | 8087 |
 
 `shopping`·`commerce`는 서비스 분리 전 Backend 커밋(shopping-service·commerce-service)용으로 남겨 둔다.
 
@@ -147,7 +171,7 @@ curl -s -H 'Content-Type: application/json' localhost:9200/_analyze \
   -d '{"analyzer":"nori","text":"무선 블루투스 이어폰을 할인합니다"}'
 ```
 
-> 서비스별 포트 8081~8086 은 여러 서비스를 한 호스트에 동시에 띄울 때 충돌을 피하기 위한 것이다.
+> 서비스별 포트 8081~8087 은 여러 서비스를 한 호스트에 동시에 띄울 때 충돌을 피하기 위한 것이다.
 > 쿠버네티스에서는 파드마다 주소가 달라 전부 8080 을 쓴다 (`k8s/README.md` 참고).
 
 ## 서비스별 DB 생성
