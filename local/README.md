@@ -164,7 +164,7 @@ ANALYTICS_CATALOG_SERVICE_TOKEN="$(jq -r .env.ANALYTICS_CATALOG_SERVICE_TOKEN <B
    이미 쓰던 로컬 DB라면 Member DB(`members` 테이블)를 초기화하거나 새 DB로 시작해야 판매자 이름(=브랜드명)이 반영된다. 기존 회원 이름은 바뀌지 않는다. 이전 Core·Catalog 볼륨도 그대로 쓰지 말고 새 볼륨(`docker compose -p <새 이름> ...`)으로 시작한다.
 
 3. Frontend: `VITE_TRACKING_ENABLED=true npm run dev:api`처럼 행동 기록 전송을 켠다. 랭킹은 Backend#533 이후 행동 기록에서 집계된다.
-4. 샘플 데이터: `python3 local/sample/seed.py`. 판매자 10곳의 상품 42개([표](sample/products.md), 사진은 Unsplash·Pexels 무료 사진이고 출처를 표에 적었다), 쿠폰 4개, 결제 완료 주문 6건을 공개 API로 넣는다. 사진 URL을 받아 올리므로 인터넷이 필요하다. 상품이 ON_SALE이 될 때까지 기다린다. 서버 목록을 이름으로 대조하고 멱등 키는 `uuid5`라서 다시 실행해도 상품·쿠폰·주문이 늘지 않는다(상세 조회만 더 쌓인다). 주소는 `MEMBER_URL`·`CATALOG_URL`·`CORE_URL`로 바꾼다.
+4. 샘플 데이터: `python3 local/sample/seed.py`. 판매자 10곳의 상품 42개([표](sample/products.md), 사진은 Unsplash·Pexels 무료 사진이고 출처를 표에 적었다), 쿠폰 4개, 결제 완료 주문 6건을 공개 API로 넣는다. 사진 URL을 받아 올리므로 인터넷이 필요하다. 상품이 ON_SALE이 될 때까지 기다린다. 서버 목록을 이름으로 대조하고 멱등 키는 `uuid5`라서 다시 실행해도 상품·쿠폰·주문이 늘지 않는다(상세 조회만 더 쌓인다). 주소는 `MEMBER_URL`·`CATALOG_URL`·`CORE_URL`로 바꾼다. 이미 등록된 상품의 설명은 바뀌지 않는다. 새 설명을 반영하려면 볼륨을 초기화하고 다시 시드한다.
 5. 확인: 랭킹은 시드 1~2분 뒤 `curl 'localhost:8082/v1/products?sort=RANKING'`에 반영된다. 매출 분석은 판매자로 로그인해 `localhost:8087/v1/seller/sales-summary?from=<오늘>&to=<오늘>`이 200이면 된다(`sku-rankings`, `coupon-performance`도 같다). 주문은 Kafka로 ClickHouse에 쌓여 몇 초 뒤 보인다.
 
 ## Backend 연결 정보

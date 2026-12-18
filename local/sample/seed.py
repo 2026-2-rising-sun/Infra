@@ -98,10 +98,20 @@ def parse_table():
                 orig[n] = int(p.replace(',', ''))
         products.append({'no': int(cells[0]), 'brand': brand, 'name': name, 'category': category, 'options': opts, 'orig': orig,
                          'today': today == 'O', 'image': re.search(r'\((https?://[^)]+)\)', image).group(1)})
-    texts = {int(n): '\n'.join(l for l in body.splitlines() if l.strip())
-             for n, body in re.findall(r'^### (\d+)\. [^\n]*\n(.*?)(?=^### |\Z)', TABLE.read_text().split('\n## 상품 설명\n')[1], re.S | re.M)}
+    texts = {}
+    section = TABLE.read_text().split('\n## 상품 설명\n')[1]
+    for n, title, body in re.findall(r'^### (\d+)\. ([^\n]*)\n(.*?)(?=^##|\Z)', section, re.S | re.M):
+        n, text = int(n), '\n'.join(l for l in body.splitlines() if l.strip())
+        if n in texts or not text or len(text) > 2000:  # Catalog 계약: description 1~2000자
+            sys.exit(f'상품 설명 {n}번: 번호가 중복됐거나 본문이 비었거나 2000자를 넘는다')
+        names = [p['name'] for p in products if p['no'] == n]
+        if names != [title.strip()]:
+            sys.exit(f'상품 설명 {n}번: 제목 "{title}" 이 표의 상품명 {names} 과 다르다')
+        texts[n] = text
     for p in products:
-        p['description'] = texts[p['no']]  # 설명이 없으면 KeyError 로 바로 멈춘다
+        if p['no'] not in texts:
+            sys.exit(f'상품 {p["no"]}번 {p["name"]} 의 설명이 없다')
+        p['description'] = texts[p['no']]
     return products
 
 
