@@ -1,7 +1,7 @@
 {
   "uid": "business-products",
   "title": "09 상품군 성과",
-  "description": "상품군 성과. 카테고리, 상품, 가격대, 판매자별 매출을 직전 기간과 비교하고 급상승, 급하락을 본다.",
+  "description": "상품군 성과. 상품, 가격대, 판매자별 매출을 직전 기간과 비교하고 급상승, 급하락을 본다. 카테고리별 매출은 아래 표에 따로 있다.",
   "schemaVersion": 41,
   "version": 1,
   "editable": false,
@@ -34,10 +34,10 @@
         "type": "custom",
         "name": "group_by",
         "label": "기준",
-        "query": "카테고리 : category,상품 : product_name,가격대 : price_band,판매자 : seller_id",
+        "query": "상품 : product_name,가격대 : price_band,판매자 : seller_id",
         "current": {
-          "text": "카테고리",
-          "value": "category"
+          "text": "상품",
+          "value": "product_name"
         },
         "options": [],
         "multi": false,
@@ -49,7 +49,7 @@
     {
       "id": 1,
       "title": "상품군 매출",
-      "description": "선택 기간 결제 성공 금액을 주문 줄로 나눈 합. 합계는 매출 상세의 GMV와 같다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간(자동 계산). 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "description": "선택 기간에 결제된 주문 품목의 매출(수량 × 단가 − 할인) 합. 합계는 매출 상세의 GMV와 같다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간(자동 계산). 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -136,7 +136,7 @@
     {
       "id": 2,
       "title": "판매 수량",
-      "description": "선택 기간 결제된 주문 줄의 수량 합. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간(자동 계산). 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "description": "선택 기간에 결제된 주문 품목의 수량 합. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간(자동 계산). 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -321,7 +321,7 @@
         "w": 16,
         "h": 11
       },
-      "description": "위 '기준'에서 카테고리, 상품, 가격대, 판매자를 고른다. 주문 수는 결제 묶음 수(한 결제에 여러 상품이면 1건). 매출 비중의 분모는 이번 기간 전체 매출. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "description": "위 '기준'에서 상품, 가격대, 판매자를 고른다. 주문 수는 주문 수(한 주문에 여러 상품이면 1건). 매출 비중의 분모는 이번 기간 전체 매출. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "targets": [
         {
           "refId": "A",
@@ -332,7 +332,7 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT g AS `${group_by:text}`, cur AS `매출`, orders AS `주문 수`, qty AS `수량`, round(100 * cur / nullIf(sum(cur) OVER (), 0), 1) AS `매출 비중 %`, prev AS `직전 기간 매출`, round(100 * (cur - prev) / nullIf(prev, 0), 1) AS `직전 대비 %`, multiIf(prev = 0 AND cur > 0, '새로 팔림', cur >= 100000 AND prev > 0 AND cur >= prev * 1.5, '급상승', prev >= 100000 AND cur <= prev * 0.5, '급하락', '-') AS `변화` FROM (SELECT toString(${group_by}) AS g, sumIf(revenue, day >= d0) AS cur, sumIf(revenue, day < d0) AS prev, uniqExactIf(group_number, day >= d0) AS orders, sumIf(quantity, day >= d0) AS qty FROM analytics.v_payment_items WHERE day >= d0 - n AND day <= d1 GROUP BY g) WHERE cur > 0 OR prev > 0 ORDER BY cur DESC"
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT g AS `${group_by:text}`, cur AS `매출`, orders AS `주문 수`, qty AS `수량`, round(100 * cur / nullIf(sum(cur) OVER (), 0), 1) AS `매출 비중 %`, prev AS `직전 기간 매출`, round(100 * (cur - prev) / nullIf(prev, 0), 1) AS `직전 대비 %`, multiIf(prev = 0 AND cur > 0, '새로 팔림', cur >= 100000 AND prev > 0 AND cur >= prev * 1.5, '급상승', prev >= 100000 AND cur <= prev * 0.5, '급하락', '-') AS `변화` FROM (SELECT toString(${group_by}) AS g, sumIf(revenue, day >= d0) AS cur, sumIf(revenue, day < d0) AS prev, uniqExactIf(order_id, day >= d0) AS orders, sumIf(quantity, day >= d0) AS qty FROM analytics.v_payment_items WHERE day >= d0 - n AND day <= d1 GROUP BY g) WHERE cur > 0 OR prev > 0 ORDER BY cur DESC"
         }
       ],
       "fieldConfig": {
@@ -492,7 +492,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "| 표시 | 기준 |\n|---|---|\n| 급상승 | 직전 대비 **+50% 이상**이고 이번 매출 **10만 원 이상** |\n| 급하락 | 직전 대비 **-50% 이하**이고 직전 매출 **10만 원 이상** |\n| 새로 팔림 | 직전 기간 매출 0원, 이번 기간 매출 있음 |\n\n- 직전 기간은 선택 기간과 같은 길이로 자동 계산한다. 7일을 고르면 그 앞 7일이다.\n- 매출이 작은 항목은 조금만 바뀌어도 비율이 크게 흔들려서 10만 원 기준을 둔다.\n- 가격대는 결제 시점 단가(할인 나누기 전) 기준이다. 1만 미만, 1만~3만, 3만~5만, 5만~10만, 10만 원 이상.\n- 상품 ID가 없는 이전 결제는 '알 수 없음', 상품 정보가 아직 없는 상품은 '미분류'로 묶는다."
+        "content": "| 표시 | 기준 |\n|---|---|\n| 급상승 | 직전 대비 **+50% 이상**이고 이번 매출 **10만 원 이상** |\n| 급하락 | 직전 대비 **-50% 이하**이고 직전 매출 **10만 원 이상** |\n| 새로 팔림 | 직전 기간 매출 0원, 이번 기간 매출 있음 |\n\n- 직전 기간은 선택 기간과 같은 길이로 자동 계산한다. 7일을 고르면 그 앞 7일이다.\n- 매출이 작은 항목은 조금만 바뀌어도 비율이 크게 흔들려서 10만 원 기준을 둔다.\n- 가격대는 결제 시점 단가(할인 나누기 전) 기준이다. 1만 미만, 1만~3만, 3만~5만, 5만~10만, 10만 원 이상.\n- 상품 이름은 주문할 때의 이름이다."
       }
     },
     {
@@ -611,13 +611,149 @@
       }
     },
     {
+      "id": 9,
+      "title": "카테고리별 매출",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 8
+      },
+      "description": "카테고리는 Catalog의 지금 분류다(5분마다 갱신). 분류가 없는 상품은 미분류. Catalog에서 분류를 한 번도 읽지 못했으면 이 표만 오류가 난다. 환불액은 기간 안 결제의 환불(결제한 날 기준). 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1, dateDiff('day', d0, d1) + 1 AS n SELECT category AS `카테고리`, sumIf(revenue, day >= d0) AS `매출`, sumIf(orders, day >= d0) AS `주문 수`, sumIf(quantity, day >= d0) AS `수량`, round(100 * `매출` / nullIf(sum(`매출`) OVER (), 0), 1) AS `매출 비중 %`, sumIf(revenue, day < d0) AS `직전 기간 매출`, round(100 * (`매출` - `직전 기간 매출`) / nullIf(`직전 기간 매출`, 0), 1) AS `직전 대비 %`, sumIf(refund, day >= d0) AS `환불액` FROM analytics.v_category_sales WHERE day >= d0 - n AND day <= d1 GROUP BY category ORDER BY `매출` DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "데이터 없음"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "매출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 기간 매출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "주문 수"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 건"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "수량"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: 개"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "매출 비중 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "직전 대비 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "환불액"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
       "id": 100,
       "type": "row",
       "title": "데이터 상태",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 33,
         "w": 24,
         "h": 1
       },
@@ -633,11 +769,11 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 34,
         "w": 6,
         "h": 6
       },
-      "description": "분석 저장소에 마지막으로 들어온 이벤트(commerce.payment-group.v1)가 지금부터 얼마나 지났는지. 1시간을 넘으면 노란색, 6시간을 넘으면 빨간색이다. 조용한 시간에도 늘어난다. 소비가 실제로 밀렸는지는 Kafka 랙 알림(AnalyticsIngestLagging)과 03 인프라 대시보드의 컨슈머 랙에서 본다(소비자 그룹 clickhouse-analytics.<토픽>).",
+      "description": "분석 저장소에 마지막으로 들어온 이벤트(commerce.orders.v1)가 지금부터 얼마나 지났는지. 1시간을 넘으면 노란색, 6시간을 넘으면 빨간색이다. 조용한 시간에도 늘어난다. 소비가 실제로 밀렸는지는 Kafka 랙 알림(AnalyticsIngestLagging)과 03 인프라 대시보드의 컨슈머 랙에서 본다(소비자 그룹 clickhouse-analytics.<토픽>).",
       "targets": [
         {
           "refId": "A",
@@ -648,7 +784,7 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "SELECT dateDiff('second', max(received_at), now64(3, 'UTC')) AS `경과` FROM analytics.events_raw WHERE topic IN ('commerce.catalog.snapshots.v1', 'commerce.payment-group.v1') HAVING count() > 0"
+          "rawSql": "SELECT dateDiff('second', max(received_at), now64(3, 'UTC')) AS `경과` FROM analytics.events_raw WHERE topic IN ('commerce.orders.v1') HAVING count() > 0"
         }
       ],
       "fieldConfig": {
@@ -701,7 +837,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 26,
+        "y": 34,
         "w": 18,
         "h": 6
       },
@@ -716,7 +852,7 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "SELECT topic AS `토픽`, source_messages AS `원천 메시지`, stored_messages AS `저장`, missing_messages AS `누락`, dlq_messages AS `DLQ`, toUnixTimestamp64Milli(last_received_at) AS `마지막 도착`, toUnixTimestamp64Milli(last_occurred_at) AS `마지막 발생` FROM analytics.v_ingest_status WHERE topic IN ('commerce.catalog.snapshots.v1', 'commerce.payment-group.v1') ORDER BY topic"
+          "rawSql": "SELECT topic AS `토픽`, source_messages AS `원천 메시지`, stored_messages AS `저장`, missing_messages AS `누락`, dlq_messages AS `DLQ`, toUnixTimestamp64Milli(last_received_at) AS `마지막 도착`, toUnixTimestamp64Milli(last_occurred_at) AS `마지막 발생` FROM analytics.v_ingest_status WHERE topic IN ('commerce.orders.v1') ORDER BY topic"
         }
       ],
       "fieldConfig": {
@@ -803,7 +939,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 32,
+        "y": 40,
         "w": 24,
         "h": 5
       },
