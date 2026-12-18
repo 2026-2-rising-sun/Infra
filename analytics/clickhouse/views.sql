@@ -1,5 +1,5 @@
 -- 지표 뷰. raw 를 읽어 공통 규칙대로 계산한다. schema.sql 다음에 apply.py 가 실행한다.
--- 공통 규칙은 리서치 추천값으로 개발했고 M2 회의(Backend#477)에서 확정한다.
+-- 매출·순위·쿠폰은 Core 주문 이벤트(commerce.orders.v1), PG 승인 결과는 Payment 이벤트(payment.execution.results.v1)가 기준이다.
 --
 -- 모두 일반 VIEW 라 저장하지 않고 읽을 때마다 raw 에서 계산한다.
 -- - 늦게 도착한 기록도 다음 조회에 바로 들어간다(다시 계산할 구간이 없다).
@@ -23,61 +23,58 @@ CREATE TABLE IF NOT EXISTS analytics.excluded_members
 ENGINE = MergeTree
 ORDER BY member_id;
 
--- S2 매출 ----------------------------------------------------------------------------------
+-- 주문 ------------------------------------------------------------------------------------
 
--- 결제 성공. 결제 묶음 하나가 1건이다(사람 기준이 아니라 건 기준).
--- 쿠폰 ID, 할인액은 Backend#486 에서 추가한 선택 필드다. 그 전 결제는 coupon_id 가 '' 이고 '쿠폰 없음'으로 본다.
--- 할인액이 없는 이전 결제는 알 수 없음(NULL)이다. 0 과 섞지 않는다.
+-- 주문 이벤트 1건. 아래 매출·품목·환불 뷰가 모두 이 뷰를 읽어 중복 제거와 제외 회원 규칙을 한 곳에 둔다.
+-- 이벤트는 발생 시점의 주문 전체(금액, 품목)를 싣는다. 품목은 message 에서 꺼낸다.
+CREATE OR REPLACE VIEW analytics.v_order_events AS
+SELECT
+    event_id,
+    occurred_at,
+    event_type,
+    toDate(occurred_at, 'Asia/Seoul') AS day,
+    JSONExtractUInt(message, 'payload', 'orderId') AS order_id,
+    JSONExtractString(message, 'payload', 'orderNumber') AS order_number,
+    JSONExtractString(message, 'payload', 'memberId') AS member_id,
+    message
+FROM
+(
+    SELECT event_id, occurred_at, event_type, any(message) AS message
+    FROM analytics.events_raw
+    WHERE topic = 'commerce.orders.v1'
+    GROUP BY event_id, occurred_at, event_type
+)
+WHERE member_id NOT IN (SELECT member_id FROM analytics.excluded_members);
+
+-- 결제 완료(OrderPaid). 주문 하나가 1건이다. paid_amount 는 할인 뒤 금액이고 환불해도 바뀌지 않는다.
 CREATE OR REPLACE VIEW analytics.v_payments AS
 SELECT
     event_id,
     occurred_at,
-    toDate(occurred_at, 'Asia/Seoul') AS day,
-    aggregate_id AS group_number,
-    JSONExtractString(message, 'payload', 'memberId') AS member_id,
-    JSONExtractInt(message, 'payload', 'paidAmount') AS paid_amount,
-    JSONExtractString(message, 'payload', 'couponId') AS coupon_id,
-    if(coupon_id = '', '쿠폰 없음', '쿠폰 사용') AS coupon_group,
-    if(JSONHas(message, 'payload', 'discountAmount'), JSONExtractInt(message, 'payload', 'discountAmount'), NULL) AS discount_amount
-FROM
-(
-    SELECT event_id, occurred_at, any(aggregate_id) AS aggregate_id, any(message) AS message
-    FROM analytics.events_raw
-    WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded'
-    GROUP BY event_id, occurred_at
-)
-WHERE member_id NOT IN (SELECT member_id FROM analytics.excluded_members);
+    day,
+    order_id,
+    order_number,
+    member_id,
+    JSONExtractInt(message, 'payload', 'amounts', 'paid') AS paid_amount,
+    JSONExtractInt(message, 'payload', 'amounts', 'discount') AS discount_amount,
+    if(arrayExists(i -> JSONExtractString(i, 'couponId') != '', JSONExtractArrayRaw(message, 'payload', 'items')), '쿠폰 사용', '쿠폰 없음') AS coupon_group
+FROM analytics.v_order_events
+WHERE event_type = 'OrderPaid';
 
--- 환불 완료. day 는 환불이 완료된 날이다(순매출은 이 날짜로 뺀다).
--- 제외 회원은 환불 이벤트의 memberId 로 판단한다(결제 묶음 이벤트는 모두 memberId 를 싣는다).
+-- 환불 완료(OrderRefunded). 환불 요청 1건이 한 행이고 부분 환불이면 주문 하나에 여러 행이다.
+-- refunded_amount 는 이번 환불분이다. day 는 환불이 완료된 날이다(순매출은 이 날짜로 뺀다).
 CREATE OR REPLACE VIEW analytics.v_refunds AS
 SELECT
     event_id,
     occurred_at,
-    toDate(occurred_at, 'Asia/Seoul') AS day,
-    aggregate_id AS group_number,
-    JSONExtractString(message, 'payload', 'memberId') AS member_id,
-    JSONExtractInt(message, 'payload', 'refundedAmount') AS refunded_amount
-FROM
-(
-    SELECT event_id, occurred_at, any(aggregate_id) AS aggregate_id, any(message) AS message
-    FROM analytics.events_raw
-    WHERE topic = 'commerce.payment-group.v1' AND event_type = 'RefundCompleted'
-    GROUP BY event_id, occurred_at
-)
-WHERE member_id NOT IN (SELECT member_id FROM analytics.excluded_members);
-
--- 환불률용. 환불마다 같은 결제 묶음의 결제일(order_day)을 붙인다. 결제가 raw 에 없으면 NULL.
--- 결제 전체를 묶어 붙이므로 매출 패널은 v_refunds 를 읽고, 환불률을 볼 때만 이 뷰를 읽는다.
-CREATE OR REPLACE VIEW analytics.v_refunds_by_order AS
-SELECT r.*, p.order_day AS order_day
-FROM analytics.v_refunds AS r
-LEFT JOIN
-(
-    SELECT group_number, toNullable(min(day)) AS order_day
-    FROM analytics.v_payments
-    GROUP BY group_number
-) AS p ON r.group_number = p.group_number;
+    day,
+    order_id,
+    order_number,
+    member_id,
+    JSONExtractUInt(message, 'payload', 'refund', 'refundId') AS refund_id,
+    JSONExtractInt(message, 'payload', 'refund', 'amount') AS refunded_amount
+FROM analytics.v_order_events
+WHERE event_type = 'OrderRefunded';
 
 -- 한국 날짜별 매출. 결제와 환불이 하나도 없는 날은 행이 없다.
 -- 순매출 = 그날 GMV − 그날 완료된 환불. 객단가는 주문이 0건이면 NULL(화면에서 '-').
@@ -97,10 +94,90 @@ FROM
 )
 GROUP BY day;
 
--- C2 쿠폰 ----------------------------------------------------------------------------------
+-- 결제 완료 1건의 주문 품목 하나가 한 행이다. 상품, 판매자, 가격대별 매출을 여기서 센다.
+-- 매출(revenue) = 수량 × 단가 − 품목 할인액. 주문의 품목 합계가 결제 금액이므로 어떤 기준으로 묶어도 v_payments 의 합계(GMV)와 같다.
+-- 이름과 단가는 주문할 때의 값이다. 이름을 저장하기 전의 주문은 상품 번호로 보인다.
+CREATE OR REPLACE VIEW analytics.v_payment_items AS
+SELECT
+    event_id,
+    occurred_at,
+    day,
+    order_id,
+    member_id,
+    JSONExtractUInt(item, 'orderItemId') AS order_item_id,
+    JSONExtractUInt(item, 'skuId') AS sku_id,
+    JSONExtractUInt(item, 'productId') AS product_id,
+    JSONExtractString(item, 'sellerId') AS seller_id,
+    if(JSONExtractString(item, 'productName') = '', concat('상품 ', toString(product_id)), JSONExtractString(item, 'productName')) AS product_name,
+    JSONExtractString(item, 'optionName') AS option_name,
+    JSONExtractUInt(item, 'quantity') AS quantity,
+    JSONExtractInt(item, 'unitPrice') AS unit_price,
+    JSONExtractInt(item, 'discountAmount') AS discount_amount,
+    quantity * unit_price - discount_amount AS revenue,
+    JSONExtractString(item, 'couponId') AS coupon_id,
+    multiIf(unit_price < 10000, 1, unit_price < 30000, 2, unit_price < 50000, 3, unit_price < 100000, 4, 5) AS price_band_order,
+    ['1만 원 미만', '1만~3만 원', '3만~5만 원', '5만~10만 원', '10만 원 이상'][price_band_order] AS price_band
+FROM
+(
+    SELECT event_id, occurred_at, day, order_id, member_id, arrayJoin(JSONExtractArrayRaw(message, 'payload', 'items')) AS item
+    FROM analytics.v_order_events
+    WHERE event_type = 'OrderPaid'
+);
+
+-- 환불 1건에서 환불한 품목 하나가 한 행이다. refund 와 quantity 는 이번 환불분이다(누적이 아니다).
+-- 품목 정보(판매자, 상품, 쿠폰)는 같은 환불 이벤트에 실린 주문 품목에서 찾는다.
+-- order_day 는 원 결제의 날이다. 환불률은 결제 코호트(결제한 날 기준)로 센다. 결제가 raw 에 없으면 NULL.
+CREATE OR REPLACE VIEW analytics.v_refund_items AS
+SELECT
+    r.event_id AS event_id,
+    r.occurred_at AS occurred_at,
+    r.day AS day,
+    p.order_day AS order_day,
+    r.order_id AS order_id,
+    r.member_id AS member_id,
+    r.order_item_id AS order_item_id,
+    JSONExtractUInt(r.item, 'skuId') AS sku_id,
+    JSONExtractUInt(r.item, 'productId') AS product_id,
+    JSONExtractString(r.item, 'sellerId') AS seller_id,
+    if(JSONExtractString(r.item, 'productName') = '', concat('상품 ', toString(product_id)), JSONExtractString(r.item, 'productName')) AS product_name,
+    JSONExtractString(r.item, 'optionName') AS option_name,
+    JSONExtractString(r.item, 'couponId') AS coupon_id,
+    r.quantity AS quantity,
+    r.refund AS refund
+FROM
+(
+    SELECT
+        event_id, occurred_at, day, order_id, member_id,
+        JSONExtractUInt(refunded, 'orderItemId') AS order_item_id,
+        JSONExtractUInt(refunded, 'quantity') AS quantity,
+        JSONExtractInt(refunded, 'amount') AS refund,
+        arrayFirst(i -> JSONExtractUInt(i, 'orderItemId') = order_item_id, JSONExtractArrayRaw(message, 'payload', 'items')) AS item
+    FROM
+    (
+        SELECT *, arrayJoin(JSONExtractArrayRaw(message, 'payload', 'refund', 'items')) AS refunded
+        FROM analytics.v_order_events
+        WHERE event_type = 'OrderRefunded'
+    )
+) AS r
+LEFT JOIN
+(
+    SELECT order_id, toNullable(day) AS order_day FROM analytics.v_payments
+) AS p ON p.order_id = r.order_id;
+
+-- 쿠폰 ----------------------------------------------------------------------------------
+
+-- 쿠폰 1개의 최신 이름과 판매자. sellerId 는 나중에 추가한 필드라 옛 메시지에는 없다. 한 번이라도 실렸으면 그 값을 쓴다.
+CREATE OR REPLACE VIEW analytics.v_coupons AS
+SELECT
+    JSONExtractString(message, 'payload', 'couponId') AS coupon_id,
+    argMaxIf(JSONExtractString(message, 'payload', 'name'), occurred_at, JSONExtractString(message, 'payload', 'name') != '') AS name,
+    argMaxIf(JSONExtractString(message, 'payload', 'sellerId'), occurred_at, JSONExtractString(message, 'payload', 'sellerId') != '') AS seller_id
+FROM analytics.events_raw
+WHERE topic = 'commerce.coupon-info.v1'
+GROUP BY coupon_id;
 
 -- 쿠폰 발급 1건 = (회원, 쿠폰) 한 쌍. 같은 쌍이 두 번 발급돼도 처음 발급 하나로 센다. 사용률은 발급 코호트 기준이다.
--- used_at: 같은 회원이 같은 쿠폰으로 처음 결제한 시각이 발급 뒤면 그 시각, 아니면 NULL.
+-- used_at: 같은 회원이 같은 쿠폰을 적용한 품목을 처음 결제한 시각이 발급 뒤면 그 시각, 아니면 NULL. 환불로 돌려받은 쿠폰도 사용으로 남는다.
 -- 사용률 = 기간 안에 발급된 건 중 used = 1 인 비율(발급 뒤 지금까지의 사용을 센다. 최근 발급분은 시간이 지나며 오른다).
 CREATE OR REPLACE VIEW analytics.v_coupon_issues AS
 SELECT
@@ -130,20 +207,11 @@ FROM
 LEFT JOIN
 (
     SELECT coupon_id, member_id, min(occurred_at) AS first_used_at
-    FROM analytics.v_payments
+    FROM analytics.v_payment_items
     WHERE coupon_id != ''
     GROUP BY coupon_id, member_id
 ) AS u ON i.coupon_id = u.coupon_id AND i.member_id = u.member_id
 WHERE i.member_id NOT IN (SELECT member_id FROM analytics.excluded_members);
-
--- 쿠폰 이름. 쿠폰 이벤트에 실린 가장 최근 이름.
-CREATE OR REPLACE VIEW analytics.v_coupons AS
-SELECT
-    JSONExtractString(message, 'payload', 'couponId') AS coupon_id,
-    argMax(JSONExtractString(message, 'payload', 'name'), occurred_at) AS name
-FROM analytics.events_raw
-WHERE topic = 'commerce.coupon-info.v1' AND JSONExtractString(message, 'payload', 'name') != ''
-GROUP BY coupon_id;
 
 -- O1 데이터 신선도 --------------------------------------------------------------------------
 
@@ -184,135 +252,9 @@ FROM
 )
 GROUP BY topic;
 
-
--- P1 상품 -------------------------------------------------------------------------------------
-
--- 상품 1개의 현재 정보. 결제 이벤트에는 상품 ID만 있어 카테고리, 판매자는 여기서 찾는다.
--- 최신은 metadataVersion 이 가장 큰 스냅샷이다. 계약상 occurredAt 으로 순서를 정하지 않는다.
--- 지워진 상품도 남긴다(deleted = 1). 과거 결제의 카테고리를 찾아야 하기 때문이다.
--- 카테고리가 없는 상품은 '미분류'다(계약상 category 는 null 일 수 있다).
-CREATE OR REPLACE VIEW analytics.v_products AS
-SELECT
-    product_id,
-    argMax(name, version) AS name,
-    argMax(category, version) AS category,
-    argMax(seller_id, version) AS seller_id,
-    argMax(deleted, version) AS deleted,
-    max(version) AS metadata_version,
-    argMax(occurred_at, version) AS updated_at
-FROM
-(
-    SELECT
-        JSONExtractUInt(message, 'payload', 'productId') AS product_id,
-        JSONExtractUInt(message, 'payload', 'metadataVersion') AS version,
-        JSONExtractString(message, 'payload', 'name') AS name,
-        if(JSONExtractString(message, 'payload', 'category') = '', '미분류', JSONExtractString(message, 'payload', 'category')) AS category,
-        JSONExtractString(message, 'payload', 'sellerId') AS seller_id,
-        toUInt8(JSONExtractString(message, 'payload', 'deletedAt') != '') AS deleted,
-        occurred_at
-    FROM analytics.events_raw
-    WHERE topic = 'commerce.catalog.snapshots.v1' AND event_type = 'ProductSnapshotChanged'
-)
-WHERE product_id > 0
-GROUP BY product_id;
-
--- SKU 1개의 현재 판매가. 이것은 "지금" 가격이다. 지난 결제의 금액에 쓰지 않는다.
--- 결제 시점 가격은 결제 이벤트의 orders[].amount ÷ quantity 다(P2 결제 × 상품 연결 뷰).
-CREATE OR REPLACE VIEW analytics.v_skus AS
-SELECT
-    sku_id,
-    argMax(product_id, version) AS product_id,
-    argMax(price, version) AS current_price,
-    argMax(sale_status, version) AS sale_status,
-    argMax(deleted, version) AS deleted,
-    max(version) AS metadata_version
-FROM
-(
-    SELECT
-        JSONExtractUInt(message, 'payload', 'skuId') AS sku_id,
-        JSONExtractUInt(message, 'payload', 'metadataVersion') AS version,
-        JSONExtractUInt(message, 'payload', 'productId') AS product_id,
-        JSONExtractUInt(message, 'payload', 'price') AS price,
-        JSONExtractString(message, 'payload', 'saleStatus') AS sale_status,
-        toUInt8(JSONExtractString(message, 'payload', 'deletedAt') != '') AS deleted
-    FROM analytics.events_raw
-    WHERE topic = 'commerce.catalog.snapshots.v1' AND event_type = 'SkuSnapshotChanged'
-)
-WHERE sku_id > 0
-GROUP BY sku_id;
-
--- P2 결제 × 상품 -------------------------------------------------------------------------------
-
--- 결제 성공 1건의 주문 줄 하나가 한 행이다. 카테고리, 상품, 가격대별 매출을 여기서 센다.
--- 매출(revenue)은 결제 금액(paidAmount)을 줄 금액(orders[].amount) 비율로 나눈 값이다. 나머지 원 단위는 첫 줄에 붙인다.
--- 그래서 어떤 기준으로 묶어도 revenue 합계는 v_payments 의 paid_amount 합계(GMV)와 같다.
--- 결제 시점 단가(unit_price) = 줄 금액 ÷ 수량. 현재 판매가(v_skus.current_price)를 쓰지 않는다.
--- 상품 ID 가 없는 이전 결제는 '알 수 없음', 상품 정보를 아직 받지 못한 상품은 '미분류'로 묶는다(빠뜨리지 않는다).
--- 수량이 없는 이전 형식은 1로 본다(Backend 계약).
-CREATE OR REPLACE VIEW analytics.v_payment_items AS
-SELECT
-    l.event_id AS event_id,
-    l.occurred_at AS occurred_at,
-    l.day AS day,
-    l.group_number AS group_number,
-    l.member_id AS member_id,
-    l.coupon_group AS coupon_group,
-    l.line_no AS line_no,
-    l.product_id AS product_id,
-    l.quantity AS quantity,
-    l.line_amount AS line_amount,
-    l.revenue AS revenue,
-    intDiv(l.line_amount, l.quantity) AS unit_price,
-    multiIf(l.product_id = 0, '알 수 없음', p.category = '', '미분류', p.category) AS category,
-    if(p.name = '', l.product_name, p.name) AS product_name,
-    if(p.seller_id = '', '알 수 없음', p.seller_id) AS seller_id,
-    multiIf(unit_price < 10000, 1, unit_price < 30000, 2, unit_price < 50000, 3, unit_price < 100000, 4, 5) AS price_band_order,
-    ['1만 원 미만', '1만~3만 원', '3만~5만 원', '5만~10만 원', '10만 원 이상'][price_band_order] AS price_band
-FROM
-(
-    SELECT
-        event_id, occurred_at, day, group_number, member_id, coupon_group,
-        line_no,
-        JSONExtractUInt(line, 'productId') AS product_id,
-        JSONExtractString(line, 'productName') AS product_name,
-        greatest(JSONExtractUInt(line, 'quantity'), 1) AS quantity,
-        JSONExtractInt(line, 'amount') AS line_amount,
-        share + if(line_no = 1, paid_amount - arraySum(shares), 0) AS revenue
-    FROM
-    (
-        SELECT
-            *,
-            arrayMap(o -> JSONExtractInt(o, 'amount'), orders) AS amounts,
-            arraySum(amounts) AS total,
-            arrayMap(a -> if(total = 0, 0, intDiv(paid_amount * a, total)), amounts) AS shares
-        FROM
-        (
-            SELECT
-                event_id,
-                occurred_at,
-                toDate(occurred_at, 'Asia/Seoul') AS day,
-                aggregate_id AS group_number,
-                JSONExtractString(message, 'payload', 'memberId') AS member_id,
-                JSONExtractInt(message, 'payload', 'paidAmount') AS paid_amount,
-                if(JSONExtractString(message, 'payload', 'couponId') = '', '쿠폰 없음', '쿠폰 사용') AS coupon_group,
-                JSONExtractArrayRaw(message, 'payload', 'orders') AS orders
-            FROM
-            (
-                SELECT event_id, occurred_at, any(aggregate_id) AS aggregate_id, any(message) AS message
-                FROM analytics.events_raw
-                WHERE topic = 'commerce.payment-group.v1' AND event_type = 'PaymentSucceeded'
-                GROUP BY event_id, occurred_at
-            )
-            WHERE member_id NOT IN (SELECT member_id FROM analytics.excluded_members)
-        )
-    )
-    ARRAY JOIN orders AS line, shares AS share, arrayEnumerate(orders) AS line_no
-) AS l
-LEFT JOIN analytics.v_products AS p ON p.product_id = l.product_id;
-
 -- F1 퍼널 -------------------------------------------------------------------------------------
 
--- 행동 기록 1건(Backend#478 행동 로그 명세). 같은 이벤트는 event_id 로 한 번만 센다.
+-- 행동 기록 1건. analytics-service 가 받아 analytics.behavior.v1 로 보낸다. 같은 이벤트는 event_id 로 한 번만 센다.
 -- 제외 회원으로 로그인한 적이 있는 방문자는 로그인 전 기록까지 모두 뺀다(공통 정의 '제외 계정').
 -- memberId 가 null 이면 '' 다(비회원). 배너 기록(BANNER_IMPRESSION, BANNER_CLICK)만 banner_id, slot, position 이 있다.
 -- 문구 기록(COPY_IMPRESSION, COPY_CLICK)만 experiment_key, copy_group(A, B), copy_id 가 있다(payload 의 experimentKey, group, copyId).
@@ -339,14 +281,14 @@ FROM
 (
     SELECT event_id, occurred_at, any(event_type) AS event_type, any(message) AS message
     FROM analytics.events_raw
-    WHERE topic = 'catalog.behavior.v1'
+    WHERE topic = 'analytics.behavior.v1'
     GROUP BY event_id, occurred_at
 )
 WHERE visitor_id NOT IN
 (
     SELECT JSONExtractString(message, 'payload', 'visitorId')
     FROM analytics.events_raw
-    WHERE topic = 'catalog.behavior.v1'
+    WHERE topic = 'analytics.behavior.v1'
       AND JSONExtractString(message, 'payload', 'memberId') IN (SELECT member_id FROM analytics.excluded_members)
 );
 
@@ -360,7 +302,7 @@ GROUP BY visitor_id;
 -- 한국 날짜와 사람 한 쌍이 한 행이다. 그날 그 사람이 각 단계에 닿았는지(0, 1).
 -- 사람 = 로그인한 적이 있으면 회원('m:회원 ID'), 아니면 방문자('v:방문자 ID'). 같은 사람이 여러 번 해도 1명이다.
 -- 주문 완료 = 구매 클릭 뒤 24시간 안에 같은 회원이 결제 성공(공통 정의 '귀속').
---   상품 ID 가 있는 결제는 클릭한 상품과 같아야 한다. 상품 ID 가 없는 이전 결제는 회원만 맞으면 잇는다.
+--   클릭한 상품을 결제해야 한다.
 --   결제는 로그인해야 하므로 비회원 클릭은 주문 완료로 이어지지 않는다.
 -- 닫힌 퍼널이다. 그날 앞 단계에 닿은 사람만 다음 단계로 센다(전환율이 100%를 넘지 않는다).
 --   자정을 넘겨 어제 본 상세에서 오늘 구매 클릭하면 오늘 구매 클릭에 들어가지 않는다.
@@ -381,7 +323,7 @@ WITH
         INNER JOIN analytics.v_payment_items AS p ON p.member_id = c.member_id
         WHERE c.event_type = 'PURCHASE_CLICK' AND c.member_id != ''
           AND p.occurred_at >= c.occurred_at AND p.occurred_at < c.occurred_at + toIntervalHour(24)
-          AND (p.product_id = c.product_id OR p.product_id = 0)
+          AND p.product_id = c.product_id
         GROUP BY day, person
     )
 SELECT
@@ -420,78 +362,61 @@ SELECT
 FROM analytics.v_funnel_people
 GROUP BY day;
 
--- O2 결제와 환불 -----------------------------------------------------------------------------
+-- PG 승인 ----------------------------------------------------------------------------------
 
--- 결제 묶음 1개가 한 행이다. day 는 묶음이 만들어진 날(PaymentGroupCreated)이다.
--- 결과는 묶음의 마지막 결과 이벤트로 정한다. 승인 거절(DECLINED)은 같은 묶음에서 다시 결제하므로 이벤트가 없다(Backend#418).
---   성공: PaymentSucceeded. 결제 실패: PaymentFailed(failureCode REJECTED 거절, TIMEOUT 시간 초과).
---   구매자 취소: OrderCancelled. 만료: OrderExpired(결제하지 않고 기한이 지남).
---   결과 불명: 결과 이벤트 없이 만료 시각(expiresAt)에서 10분(승인 처리 기한 600초)이 지났다.
---   진행 중: 아직 만료 시각 + 10분 전이다. 결제 성공률의 분모에서 뺀다.
+-- PG 승인 시도 1건이 한 행이다(Payment 이벤트). 시도는 pgOrderId 로 구분하고, 거절 뒤 다시 결제하면 새 시도다.
+-- 결과: PaymentApproved 가 있으면 승인, PaymentDeclined 가 있으면 거절, PaymentOutcomeUnknown 만 있으면 결과 불명.
+--   결과 불명 뒤 조회로 확정되면 같은 pgOrderId 로 승인이나 거절이 오므로 확정 결과로 한 번만 센다(was_unknown = 1 로 남는다).
+--   결과 불명 뒤 취소로 끝난 결제는 새 이벤트가 없어 결과 불명으로 남는다.
+-- PG 에 요청이 나가지 않은 결제는 이벤트가 없어 여기에 없다(성공률의 분모가 아니다).
+-- pgOrderId 가 없는 옛 PaymentApproved 는 이벤트 하나를 시도 하나로 본다.
+-- day 는 그 시도의 첫 이벤트가 난 날이다. 확정이 늦어도 날짜가 바뀌지 않는다.
+-- Payment 이벤트에는 회원이 없어, 제외 회원은 주문 이벤트의 주문번호(Payment 의 orderRef 와 같은 값)로 뺀다.
 CREATE OR REPLACE VIEW analytics.v_payment_attempts AS
 SELECT
-    group_number,
-    toDate(created_at, 'Asia/Seoul') AS day,
-    created_at,
-    member_id,
+    attempt_id,
+    order_number,
+    pg_provider,
     amount,
-    multiIf(
-        has(types, 'PaymentSucceeded'), '성공',
-        has(types, 'PaymentFailed') AND failure_code = 'TIMEOUT', '결제 실패(시간 초과)',
-        has(types, 'PaymentFailed'), '결제 실패(거절)',
-        has(types, 'OrderCancelled'), '구매자 취소',
-        has(types, 'OrderExpired'), '만료',
-        expires_at + toIntervalMinute(10) < now64(3, 'UTC'), '결과 불명',
-        '진행 중') AS outcome
+    occurred_at,
+    toDate(occurred_at, 'Asia/Seoul') AS day,
+    multiIf(has(types, 'PaymentApproved'), '승인', has(types, 'PaymentDeclined'), '거절', '결과 불명') AS outcome,
+    if(outcome = '거절', declined_code, '') AS code,
+    toUInt8(has(types, 'PaymentOutcomeUnknown')) AS was_unknown
 FROM
 (
     SELECT
-        aggregate_id AS group_number,
-        minIf(occurred_at, event_type = 'PaymentGroupCreated') AS created_at,
-        anyIf(JSONExtractString(message, 'payload', 'memberId'), event_type = 'PaymentGroupCreated') AS member_id,
-        anyIf(arraySum(arrayMap(o -> JSONExtractInt(o, 'amount'), JSONExtractArrayRaw(message, 'payload', 'orders'))),
-              event_type = 'PaymentGroupCreated') AS amount,
-        parseDateTime64BestEffortOrZero(anyIf(JSONExtractString(message, 'payload', 'expiresAt'), event_type = 'PaymentGroupCreated'), 3, 'UTC') AS expires_at,
+        if(pg_order_id = '', event_id, pg_order_id) AS attempt_id,
+        any(order_ref) AS order_number,
+        if(max(provider) = '', '알 수 없음', max(provider)) AS pg_provider,
+        any(paid) AS amount,
+        min(occurred_at) AS occurred_at,
         groupUniqArray(event_type) AS types,
-        anyIf(JSONExtractString(message, 'payload', 'failureCode'), event_type = 'PaymentFailed') AS failure_code,
-        countIf(event_type = 'PaymentGroupCreated') AS created
+        anyIf(declined, event_type = 'PaymentDeclined') AS declined_code
     FROM
     (
-        SELECT event_id, occurred_at, event_type, any(aggregate_id) AS aggregate_id, any(message) AS message
+        SELECT
+            event_id,
+            occurred_at,
+            event_type,
+            JSONExtractString(any(message), 'payload', 'pgOrderId') AS pg_order_id,
+            JSONExtractString(any(message), 'payload', 'orderRef') AS order_ref,
+            JSONExtractString(any(message), 'payload', 'pgProvider') AS provider,
+            JSONExtractInt(any(message), 'payload', 'amount') AS paid,
+            JSONExtractString(any(message), 'payload', 'code') AS declined
         FROM analytics.events_raw
-        WHERE topic = 'commerce.payment-group.v1'
-          AND event_type IN ('PaymentGroupCreated', 'PaymentSucceeded', 'PaymentFailed', 'OrderCancelled', 'OrderExpired')
+        WHERE topic = 'payment.execution.results.v1'
+          AND event_type IN ('PaymentApproved', 'PaymentDeclined', 'PaymentOutcomeUnknown')
         GROUP BY event_id, occurred_at, event_type
     )
-    GROUP BY aggregate_id
-    HAVING created > 0
+    GROUP BY attempt_id
 )
-WHERE member_id NOT IN (SELECT member_id FROM analytics.excluded_members);
-
--- 환불 1건을 결제의 주문 줄로 나눈 값. 한 행 = (환불, 주문 줄).
--- RefundCompleted 는 어느 줄을 환불했는지 싣지 않는다(orders 는 묶음 전체). 그래서 환불액을 줄 매출(revenue) 비율로 나눈다.
--- 나머지 원 단위는 첫 줄에 붙여, 묶어도 합계가 환불액과 같다.
--- order_day 는 원 결제의 날이다. 카테고리, 상품별 환불률은 결제 코호트(결제한 날 기준)로 센다.
-CREATE OR REPLACE VIEW analytics.v_refund_items AS
-SELECT
-    event_id, day, order_day, group_number, line_no, product_id, product_name, category,
-    share + if(line_no = 1, refunded_amount - sum(share) OVER (PARTITION BY event_id), 0) AS refund
-FROM
+WHERE order_number NOT IN
 (
-    SELECT
-        r.event_id AS event_id,
-        r.day AS day,
-        i.day AS order_day,
-        r.group_number AS group_number,
-        r.refunded_amount AS refunded_amount,
-        i.line_no AS line_no,
-        i.product_id AS product_id,
-        i.product_name AS product_name,
-        i.category AS category,
-        sum(i.revenue) OVER (PARTITION BY r.event_id) AS paid,
-        if(paid = 0, 0, intDiv(r.refunded_amount * i.revenue, paid)) AS share
-    FROM analytics.v_refunds AS r
-    INNER JOIN analytics.v_payment_items AS i ON i.group_number = r.group_number
+    SELECT JSONExtractString(message, 'payload', 'orderNumber')
+    FROM analytics.events_raw
+    WHERE topic = 'commerce.orders.v1'
+      AND JSONExtractString(message, 'payload', 'memberId') IN (SELECT member_id FROM analytics.excluded_members)
 );
 
 -- O3 고객 ------------------------------------------------------------------------------------
@@ -553,7 +478,7 @@ WHERE event_type IN ('COPY_IMPRESSION', 'COPY_CLICK') AND experiment_key != '' A
   );
 
 -- 문구 클릭 1건이 한 행이다. bought = 로그인한 클릭이고, 클릭 뒤 24시간 안에 같은 회원이 그 상품을 결제 성공했다(ADR 보조 지표).
--- 상품 맞춤은 퍼널(v_funnel_people)과 같다. 상품 ID 가 있는 결제는 클릭한 상품과 같아야 하고, 상품 ID 가 없는 이전 결제는 회원만 맞으면 잇는다.
+-- 상품 맞춤은 퍼널(v_funnel_people)과 같다. 클릭한 상품을 결제해야 한다.
 -- 구매전환율 = bought 클릭 ÷ 로그인 클릭. 비로그인 클릭은 분모에서 뺀다(결제는 로그인해야 한다, 배너와 같다).
 --   한 결제가 그 앞 24시간 안의 같은 상품 클릭 여러 개를 모두 전환으로 만든다(클릭마다 따로 본다).
 CREATE OR REPLACE VIEW analytics.v_copy_clicks AS
@@ -561,45 +486,109 @@ SELECT
     c.event_id AS event_id, c.occurred_at AS occurred_at, c.day AS day, c.experiment_key AS experiment_key,
     c.copy_group AS copy_group, c.copy_id AS copy_id, c.visitor_id AS visitor_id, c.member_id AS member_id, c.product_id AS product_id,
     toUInt8(c.member_id != '' AND countIf(p.occurred_at >= c.occurred_at AND p.occurred_at < c.occurred_at + toIntervalHour(24)
-                                          AND (p.product_id = c.product_id OR p.product_id = 0)) > 0) AS bought
+                                          AND p.product_id = c.product_id) > 0) AS bought
 FROM (SELECT * FROM analytics.v_copy_events WHERE event_type = 'COPY_CLICK') AS c
 LEFT JOIN analytics.v_payment_items AS p ON p.member_id = c.member_id AND c.member_id != ''
 GROUP BY c.event_id, c.occurred_at, c.day, c.experiment_key, c.copy_group, c.copy_id, c.visitor_id, c.member_id, c.product_id;
 
--- O4 쿠폰 비교군 -------------------------------------------------------------------------------
+-- 카테고리 ----------------------------------------------------------------------------------
 
--- 쿠폰 비교군(Backend ADR 0484) 비교용 회원 활동. 한 행 = 회원의 활동 1건이다.
---   visit: 로그인 상태의 행동 기록, payment: 결제 성공(paid_amount, coupon_id, discount_amount), claim: 쿠폰 발급(회원, 쿠폰 한 쌍의 첫 발급).
---   discount_amount 는 v_payments 와 같다(할인액이 없는 이전 결제는 NULL). 결제가 아닌 행은 coupon_id '', discount_amount NULL 이다.
--- 비교군 키와 비율을 인자로 받는 뷰다. 읽을 때 v_coupon_holdout_activity(key = 'coupon-holdout-v1', percent = 10) 처럼 넘긴다.
---   ClickHouse 는 Backend 설정(commercecore.coupons.holdout.key, percent)을 모른다. 화면(Grafana 변수)에서 같은 값을 넣는다.
---   값을 저장하지 않으므로 결과는 raw 와 인자만으로 정해진다.
--- 칸 번호 = SHA-256(키 + ':' + 회원 ID) 앞 8바이트를 부호 없는 big-endian 정수로 읽어 10000 으로 나눈 나머지.
---   reinterpretAsUInt64 는 little-endian 으로 읽어 8바이트를 뒤집는다. 회원 ID 는 JWT sub 문자열 그대로 쓴다(대소문자, 하이픈을 바꾸지 않는다).
---   칸 번호 < 비율 × 100 이면 비교군(holdout = 1)이다. 비율 0 이면 비교군이 없다(Backend 기본값, 꺼짐).
---   ADR 예시: 키 coupon-holdout-v1 에서 00000000-0000-4000-8000-000000000000 → 491, 11111111-1111-4111-8111-111111111111 → 7976.
--- 제외 회원은 읽는 뷰(v_behavior_events, v_payments, v_coupon_issues)에서 이미 빠진다.
-CREATE OR REPLACE VIEW analytics.v_coupon_holdout_activity AS
+-- 한국 날짜와 카테고리 한 쌍이 한 행이다. 환불(refund)은 원 결제일에 붙인다(결제 코호트).
+-- 카테고리는 이벤트에 없어 딕셔너리 analytics.product_categories(Catalog 내부 API, 5분마다 갱신)로 붙인다.
+-- 딕셔너리를 한 번도 읽지 못했으면 이 뷰만 실패한다. 그래서 카테고리는 이 뷰에서만 쓰고 매출·판매자 뷰에는 넣지 않는다.
+-- 딕셔너리를 하위 쿼리로 감싸 붙인다. 바로 붙이거나 dictGet 을 쓰면 뷰를 만들 때 딕셔너리를 읽어, Catalog 가 꺼져 있으면 적용이 실패한다.
+-- 상품의 지금 분류를 쓴다. 분류를 바꾸면 지난 매출도 새 분류로 묶인다. 분류가 없거나 Catalog 에 없는 상품은 '미분류'다.
+CREATE OR REPLACE VIEW analytics.v_category_sales AS
 SELECT
-    member_id,
-    occurred_at,
-    day,
-    kind,
-    paid_amount,
-    coupon_id,
-    discount_amount,
-    reinterpretAsUInt64(reverse(substring(SHA256(concat({key:String}, ':', member_id)), 1, 8))) % 10000 AS bucket,
-    toUInt8(bucket < least({percent:UInt8}, 100) * 100) AS holdout
+    s.day AS day,
+    if(c.category = '', '미분류', c.category) AS category,
+    uniqExactIf(s.order_id, s.paid) AS orders,
+    sum(s.quantity) AS quantity,
+    sum(s.revenue) AS revenue,
+    sum(s.refund) AS refund
 FROM
 (
-    SELECT member_id, occurred_at, day, 'visit' AS kind, toInt64(0) AS paid_amount, '' AS coupon_id, CAST(NULL, 'Nullable(Int64)') AS discount_amount
-    FROM analytics.v_behavior_events
+    SELECT day, product_id, order_id, true AS paid, quantity, revenue, 0 AS refund FROM analytics.v_payment_items
     UNION ALL
-    SELECT member_id, occurred_at, day, 'payment', paid_amount, coupon_id, discount_amount FROM analytics.v_payments
+    SELECT assumeNotNull(order_day), product_id, order_id, false, 0, 0, refund FROM analytics.v_refund_items WHERE order_day IS NOT NULL
+) AS s
+LEFT JOIN
+(
+    SELECT productId, category FROM analytics.product_categories
+) AS c ON c.productId = s.product_id
+GROUP BY day, category;
+
+-- 판매자 ------------------------------------------------------------------------------------
+
+-- 판매자 화면(analytics-service 의 /v1/seller/**)이 읽는다. 모두 판매자의 품목만 센다. 여러 판매자의 품목이 섞인 주문도 자기 품목 금액만 들어간다.
+
+-- 판매자와 한국 날짜 한 쌍. 환불은 환불이 완료된 날에 뺀다(v_sales_daily 와 같다).
+CREATE OR REPLACE VIEW analytics.v_seller_sales_daily AS
+SELECT
+    seller_id,
+    day,
+    uniqExactIf(order_id, paid) AS orders,
+    sum(quantity) AS quantity,
+    sum(revenue) AS gmv,
+    sum(refunded) AS refund,
+    gmv - refund AS net_sales
+FROM
+(
+    SELECT seller_id, day, order_id, true AS paid, quantity, revenue, 0 AS refunded FROM analytics.v_payment_items
     UNION ALL
-    SELECT member_id, issued_at, day, 'claim', 0, '', NULL FROM analytics.v_coupon_issues
+    SELECT seller_id, day, order_id, false, 0, 0, refund FROM analytics.v_refund_items
 )
-WHERE member_id != '';
+GROUP BY seller_id, day;
+
+-- 판매자, 한국 날짜, SKU 한 쌍. 판매 순위는 기간의 gmv 합으로 매긴다. 이름은 그날 마지막 주문의 값이다.
+CREATE OR REPLACE VIEW analytics.v_seller_sku_daily AS
+SELECT
+    seller_id,
+    day,
+    sku_id,
+    any(product_id) AS product_id,
+    argMax(product_name, occurred_at) AS product_name,
+    argMax(option_name, occurred_at) AS option_name,
+    sum(quantity) AS quantity,
+    sum(revenue) AS gmv,
+    sum(refunded_quantity) AS refund_quantity,
+    sum(refunded) AS refund
+FROM
+(
+    SELECT seller_id, day, sku_id, product_id, product_name, option_name, occurred_at, quantity, revenue, 0 AS refunded_quantity, 0 AS refunded
+    FROM analytics.v_payment_items
+    UNION ALL
+    SELECT seller_id, day, sku_id, product_id, product_name, option_name, occurred_at, 0, 0, quantity, refund
+    FROM analytics.v_refund_items
+)
+GROUP BY seller_id, day, sku_id;
+
+-- 판매자, 쿠폰, 한국 날짜 한 쌍. 쿠폰의 판매자는 쿠폰 이벤트의 sellerId 다. sellerId 가 없는 옛 쿠폰은 나오지 않는다.
+-- issued 와 issued_used 는 발급일 기준이다(issued_used = 그날 발급분 중 지금까지 사용된 수).
+-- orders, discount, gmv 는 결제일 기준이고, 그 쿠폰을 적용한 자기 품목만 센다.
+CREATE OR REPLACE VIEW analytics.v_seller_coupon_daily AS
+SELECT
+    c.seller_id AS seller_id,
+    a.coupon_id AS coupon_id,
+    any(c.name) AS name,
+    a.day AS day,
+    sum(a.issued) AS issued,
+    sum(a.issued_used) AS issued_used,
+    uniqExactIf(a.order_id, a.paid) AS orders,
+    sum(a.discount) AS discount,
+    sum(a.revenue) AS gmv
+FROM
+(
+    SELECT coupon_id, day, '' AS item_seller_id, false AS paid, 0 AS order_id, 1 AS issued, toUInt8(used) AS issued_used, 0 AS discount, 0 AS revenue
+    FROM analytics.v_coupon_issues
+    UNION ALL
+    SELECT coupon_id, day, seller_id, true, order_id, 0, 0, discount_amount, revenue
+    FROM analytics.v_payment_items
+    WHERE coupon_id != ''
+) AS a
+INNER JOIN analytics.v_coupons AS c ON c.coupon_id = a.coupon_id
+WHERE c.seller_id != '' AND (NOT a.paid OR a.item_seller_id = c.seller_id)
+GROUP BY c.seller_id, a.coupon_id, a.day;
 
 -- 대조 ----------------------------------------------------------------------------------------
 
@@ -612,15 +601,15 @@ SELECT day, metric, sum(src) AS source_events, sum(used) AS metric_events, sourc
 FROM
 (
     SELECT toDate(occurred_at, 'Asia/Seoul') AS day,
-           multiIf(event_type = 'PaymentSucceeded', '결제 성공', event_type = 'RefundCompleted', '환불 완료', topic = 'catalog.behavior.v1', '행동 기록', '쿠폰 발급') AS metric,
+           multiIf(event_type = 'OrderPaid', '결제 성공', event_type = 'OrderRefunded', '환불 완료', topic = 'analytics.behavior.v1', '행동 기록', '쿠폰 발급') AS metric,
            1 AS src, 0 AS used
     FROM
     (
         SELECT event_id, occurred_at, event_type, topic
         FROM analytics.events_raw
-        WHERE (topic = 'commerce.payment-group.v1' AND event_type IN ('PaymentSucceeded', 'RefundCompleted'))
+        WHERE (topic = 'commerce.orders.v1' AND event_type IN ('OrderPaid', 'OrderRefunded'))
            OR (topic = 'commerce.coupon-info.v1' AND event_type = 'CouponIssued')
-           OR topic = 'catalog.behavior.v1'
+           OR topic = 'analytics.behavior.v1'
         GROUP BY event_id, occurred_at, event_type, topic
     )
     UNION ALL SELECT day, '결제 성공', 0, 1 FROM analytics.v_payments
