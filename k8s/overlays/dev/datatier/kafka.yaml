@@ -88,12 +88,27 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: commerce.payment-group.v1
+  # 주문 이벤트(결제 시작·완료·거절·만료·환불). key = order:{orderId}
+  name: commerce.orders.v1
   labels:
     strimzi.io/cluster: kafka
 spec:
   partitions: 3
   replicas: 1
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  # Notification이 처리하지 못한 주문 이벤트. 보관 30일
+  name: commerce.orders.v1.notification.dlt
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    cleanup.policy: delete
+    retention.ms: 2592000000
 ---
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
@@ -104,6 +119,20 @@ metadata:
 spec:
   partitions: 6
   replicas: 1
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  # Notification이 처리하지 못한 쿠폰 이벤트. 보관 30일
+  name: commerce.coupon-info.v1.notification.dlt
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  partitions: 6
+  replicas: 1
+  config:
+    cleanup.policy: delete
+    retention.ms: 2592000000
 ---
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
@@ -156,8 +185,8 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  # 행동 로그(Backend#478). Catalog event_outbox 에서 CDC(catalog-behavior-outbox)로 발행한다. key = visitorId
-  name: catalog.behavior.v1
+  # Notification이 처리하지 못한 재입고 이벤트. 보관 30일
+  name: commerce.catalog.sku-changes.v1.notification.dlt
   labels:
     strimzi.io/cluster: kafka
 spec:
@@ -165,6 +194,18 @@ spec:
   replicas: 1
   config:
     cleanup.policy: delete
+    retention.ms: 2592000000
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  # 행동 기록. analytics-service가 직접 발행한다. key = eventId
+  name: analytics.behavior.v1
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  partitions: 6
+  replicas: 1
 ---
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic

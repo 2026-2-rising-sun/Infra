@@ -6,7 +6,7 @@
 
 ## 토픽과 메시지
 
-`../init/kafka/topics.tsv`가 로컬 목록이며 `k8s/overlays/dev/datatier/kafka.yaml`과 검사한다. 업무 토픽은 `commerce.catalog.snapshots.v1`과 `commerce.catalog.sku-changes.v1`(각 6 partitions), `commerce.refund.requests.v1`, `payment.refund.results.v1`, `payment.execution.results.v1`(각 3 partitions)이다. 환불 요청을 처리하지 못하면 Payment가 `commerce.refund.requests.v1.payment.dlt`로, 결제·환불 결과를 처리하지 못하면 CommerceCore가 `payment.execution.results.v1.commercecore.dlt`·`payment.refund.results.v1.commercecore.dlt`로 보낸다(각 3 partitions, 보관 30일 `retention.ms=2592000000`). Catalog가 SKU 가격·재고를 처리하지 못하면 `commerce.catalog.sku-changes.v1.catalog.dlt`로 보낸다(6 partitions, 보관 30일). DLT 유입 알림은 [`observability/local/alerts.yml`](../../observability/local/alerts.yml)의 `PaymentDltMessageArrived`다. 기존 `commerce.payment-group.v1`, `commerce.coupon-info.v1`, `commerce.sales-info.v1`, `live.broadcast.v1`은 유지한다. 새 쿠폰 동기화 토픽은 없다. 기존 토픽 삭제·이름 변경과 전역 auto-create 비활성화는 하지 않는다.
+`../init/kafka/topics.tsv`가 로컬 목록이며 `k8s/overlays/dev/datatier/kafka.yaml`과 검사한다. 업무 토픽은 `commerce.catalog.snapshots.v1`과 `commerce.catalog.sku-changes.v1`(각 6 partitions), `commerce.refund.requests.v1`, `payment.refund.results.v1`, `payment.execution.results.v1`(각 3 partitions)이다. 환불 요청을 처리하지 못하면 Payment가 `commerce.refund.requests.v1.payment.dlt`로, 결제·환불 결과를 처리하지 못하면 CommerceCore가 `payment.execution.results.v1.commercecore.dlt`·`payment.refund.results.v1.commercecore.dlt`로 보낸다(각 3 partitions, 보관 30일 `retention.ms=2592000000`). Catalog가 SKU 가격·재고를 처리하지 못하면 `commerce.catalog.sku-changes.v1.catalog.dlt`로 보낸다(6 partitions, 보관 30일). DLT 유입 알림은 [`observability/local/alerts.yml`](../../observability/local/alerts.yml)의 `PaymentDltMessageArrived`다. Notification이 처리하지 못한 이벤트는 `commerce.orders.v1.notification.dlt`, `commerce.coupon-info.v1.notification.dlt`, `commerce.catalog.sku-changes.v1.notification.dlt`로 간다(보관 30일). 주문 이벤트 `commerce.orders.v1`(3 partitions)과 행동 기록 `analytics.behavior.v1`(6 partitions)을 추가했고, 발행하는 곳이 없어진 `commerce.payment-group.v1`과 `catalog.behavior.v1`은 목록에서 뺐다. `commerce.coupon-info.v1`, `commerce.sales-info.v1`, `live.broadcast.v1`은 유지한다. 새 쿠폰 동기화 토픽은 없다. 기존 토픽 삭제·이름 변경과 전역 auto-create 비활성화는 하지 않는다.
 
 단일 broker에서 모든 replica는 1이다. Connect config/offset/status 토픽은 각각 1 partition, replica 1, `cleanup.policy=compact`로 명시한다. 여러 broker로 확장할 때 업무 토픽뿐 아니라 내부 토픽·worker replication factor·min ISR을 함께 검토한다. 로컬 1 broker의 복구 검증은 운영 HA 증명이 아니다. `bootstrap.sh`는 `--if-not-exists`로 생성하며 기존 partition·cleanup 설정은 변경하지 않는다. `topics.tsv` 5번째 열(`retention.ms`, `-`는 브로커 기본값)에 값이 있는 토픽만 매번 `kafka-configs.sh --alter`로 보관 기간을 맞추므로 이미 있던 DLT에도 30일이 반영된다. 그 밖의 설정이 다르면 describe 결과를 확인하고 별도 변경한다. auto-create로 먼저 생긴 토픽은 partition 수가 브로커 기본값으로 남으므로 DLT 토픽은 Backend 배포 전에 만든다.
 
@@ -53,7 +53,7 @@ python3 local/cdc/verify-fixtures.py --project kafka-cdc-smoke-my-run \
 
 실제 producer → EventOutbox 직렬화 표본은 `--manifest /path/to/build/cdc-handoff/manifest.json --source-root /path/to/producer-repo`를 추가한다. 도구가 표본 bytes SHA와 현재 producer source SHA를 모두 manifest와 대조하며, 바뀌었으면 새 manifest를 요청하도록 실패한다. 결과에는 manifest SHA·표본/소스 SHA·원본 생성 명령과 그 생성 경로의 대역 범위를 기록한다. 이 검사는 해당 bytes의 실제 PostgreSQL INSERT → Connect → Kafka 전송을 증명하며, 표본 생성 시의 H2/Mockito 대역을 PostgreSQL 업무 트랜잭션이나 실제 앱 발행·소비 증거로 바꾸지 않는다.
 
-확인 항목은 bootstrap 두 번의 멱등성·17개 토픽 설정, Connect config validation/등록, 최초 snapshot과 streaming INSERT, key/봉투 원문/headers, 기존 스냅샷을 포함한 비대상 8개 토픽·HTTP 테이블 미발행, relay UPDATE/DELETE 미발행, Connect 중단 중 INSERT 후 복구, broker 재시작 후 복구, slot/WAL 진단이다. 비대상 미발행은 후속 Catalog INSERT를 WAL barrier로 삼아 검사한다. 실제 이미지 jar로 `FilterOrderSmoke.java`를 실행해 필수 payload 필드가 없는 비대상 행이 Filter에서 먼저 제거되고 역순이면 EventRouter schema 오류가 나는 것도 확인한다. 비영 종료·timeout·실패를 성공으로 처리하지 않는다.
+확인 항목은 bootstrap 두 번의 멱등성·20개 토픽 설정, Connect config validation/등록, 최초 snapshot과 streaming INSERT, key/봉투 원문/headers, 기존 스냅샷을 포함한 비대상 8개 토픽·HTTP 테이블 미발행, relay UPDATE/DELETE 미발행, Connect 중단 중 INSERT 후 복구, broker 재시작 후 복구, slot/WAL 진단이다. 비대상 미발행은 후속 Catalog INSERT를 WAL barrier로 삼아 검사한다. 실제 이미지 jar로 `FilterOrderSmoke.java`를 실행해 필수 payload 필드가 없는 비대상 행이 Filter에서 먼저 제거되고 역순이면 EventRouter schema 오류가 나는 것도 확인한다. 비영 종료·timeout·실패를 성공으로 처리하지 않는다.
 
 검증 뒤 컨테이너와 볼륨은 남는다. 확인 후 **본인이 만든 project만** 정리한다. `-v`는 사용하지 않는다.
 
@@ -106,49 +106,28 @@ curl -fsS http://127.0.0.1:18083/connectors/core-catalog-outbox/status
 
 ## 다른 서비스 DB의 Outbox 보내기 (Infra#76)
 
-Core Catalog 커넥터와 같은 구성(Filter → EventRouter, INSERT만, 정한 토픽만)을 다른 서비스 DB에도 쓴다. `outbox.py`가 서비스마다 이름만 바꾼 설정과 준비 SQL을 만든다. 첫 사용처는 Catalog 행동 로그(`catalog.behavior.v1`, Infra#78)다.
+Core Catalog 커넥터와 같은 구성(Filter → EventRouter, INSERT만, 정한 토픽만)을 다른 서비스 DB에도 쓴다. `outbox.py`가 서비스마다 이름만 바꾼 설정과 준비 SQL을 만든다. 행동 기록은 analytics-service가 Kafka에 직접 보내므로 지금 이 방식을 쓰는 서비스는 없다.
 
-| 서비스마다 바뀌는 것 | 값 (`--name catalog-behavior-outbox`, `--role catalog_behavior_cdc`일 때) |
+| 서비스마다 바뀌는 것 | 값 (`--name sample-outbox`, `--role sample_cdc`일 때) |
 |---|---|
-| 커넥터 이름 | `catalog-behavior-outbox` |
+| 커넥터 이름 | `sample-outbox` |
 | DB | `--database`로 지정 |
-| 전용 역할 | `catalog_behavior_cdc` (LOGIN, REPLICATION, DB 접속, `public.event_outbox` SELECT만) |
-| slot, publication | `catalog_behavior_outbox` (`event_outbox` 한 테이블, INSERT만) |
-| 내부 토픽 접두사 | `catalog_behavior_cdc` |
+| 전용 역할 | `sample_cdc` (LOGIN, REPLICATION, DB 접속, `public.event_outbox` SELECT만) |
+| slot, publication | `sample_outbox` (`event_outbox` 한 테이블, INSERT만) |
+| 내부 토픽 접두사 | `sample_cdc` |
 | 보낼 토픽 | `--topic`으로 하나 이상. 그 밖의 행은 Filter에서 버린다 |
 
 ```sh
 # 1. 해당 DB의 테이블 소유자로 준비 SQL 실행(비밀번호는 환경으로 주입)
-python3 local/cdc/outbox.py sql --name catalog-behavior-outbox --role catalog_behavior_cdc \
+python3 local/cdc/outbox.py sql --name sample-outbox --role sample_cdc \
   | docker compose -f local/docker-compose.yml exec -T -e CDC_DATABASE_PASSWORD postgres \
-    psql -X -v ON_ERROR_STOP=1 -U shoppinglive -d catalog
+    psql -X -v ON_ERROR_STOP=1 -U shoppinglive -d sample
 # 2. 검사 뒤 등록
-python3 local/cdc/outbox.py register --name catalog-behavior-outbox --database catalog \
-  --role catalog_behavior_cdc --topic catalog.behavior.v1 --validate-only
-python3 local/cdc/outbox.py register --name catalog-behavior-outbox --database catalog \
-  --role catalog_behavior_cdc --topic catalog.behavior.v1
+python3 local/cdc/outbox.py register --name sample-outbox --database sample \
+  --role sample_cdc --topic sample.events.v1 --validate-only
+python3 local/cdc/outbox.py register --name sample-outbox --database sample \
+  --role sample_cdc --topic sample.events.v1
 ```
-
-### Catalog 행동 로그 (Infra#78)
-
-Backend#479가 Catalog DB에 `event_outbox`(V9)를 만들고 행동 기록을 `catalog.behavior.v1` 토픽 행으로 넣는다. Catalog는 공통 relay를 쓰지 않고, 앱 설정 `shoppinglive.outbox.relay.excluded-topics`에도 이 토픽을 넣어 두었다.
-
-| 순서 | 할 일 |
-|---|---|
-| 1 | 토픽 준비: `catalog.behavior.v1`(6 partitions)이 `topics.tsv`, k8s `kafka.yaml`에 있다. `kafka-init`을 다시 돌리거나 Strimzi가 만든다 |
-| 2 | Catalog Flyway V9 적용 확인(`event_outbox` 존재) |
-| 3 | 위 명령으로 `catalog_behavior_cdc` 역할과 publication 준비(DB `catalog`) |
-| 4 | `--validate-only` 뒤 등록. 상태는 `curl -fsS http://127.0.0.1:18083/connectors/catalog-behavior-outbox/status` |
-
-실제 Catalog V9 DDL로 확인할 때:
-
-```sh
-python3 local/cdc/outbox_smoke.py --project kafka-cdc-smoke-<고유 접미사> \
-  --name catalog-behavior-outbox --role catalog_behavior_cdc --topic catalog.behavior.v1 \
-  --schema <Backend>/services/catalog-service/src/main/resources/db/migration/V9__event_outbox.sql
-```
-
-- 행 보관: CDC는 `published_at`을 채우지 않는다. 중복 제거 기준(`event_id` UNIQUE)을 지키려면 최소 24시간(추천 7일) 보관한다. 자동 삭제는 아직 넣지 않았다. 넣을 때는 slot의 `confirmed_flush_lsn`이 지난 행만 지운다는 근거를 먼저 정한다(위 '감시·보관·장애 복구').
 
 ### 서비스 DB 설정 변경 내역
 
@@ -191,52 +170,3 @@ Connect 재시작은 동일 group/config/offset/status 토픽, slot, publication
 되돌리기: 먼저 connector를 pause/stop하고 task 정지·offset flush를 확인한다. Catalog 생산을 fence하고 마지막 전송 경계를 기록한다. 기존 소비자는 유지한다. 단순히 relay 제외 조건을 제거하면 이미 CDC 발행한 행도 NULL `published_at` 때문에 재발행된다. 소비자 멱등성·중복 대조/명시적인 재생 범위를 준비한 뒤에만 relay로 담당을 전환한다. 자동 fallback이나 outbox 일괄 완료 표시는 하지 않는다. slot/publication/내부 토픽은 장애 중 삭제하지 않는다. CDC를 완전히 폐기할 때는 재처리/재적재 필요가 없다는 확인과 WAL 영향 검토 후 별도 승인된 유지보수로 제거한다.
 
 선택 이미지 3.3.2.Final의 [BaseSourceTask.stop](https://github.com/debezium/debezium/blob/v3.3.2.Final/debezium-core/src/main/java/io/debezium/connector/common/BaseSourceTask.java)은 offset commit 오류에도 finally에서 source 정리를 수행한다. 로컬 3.2.4 시험에서는 broker 재시작 때 offset reader 종료 예외로 기존 task가 slot을 점유하고 JMX 중복 등록을 남겼으므로 채택하지 않았다. worker task 종료 grace는 60초, container 종료 grace는 90초로 명시한다. REST RUNNING만으로 복구를 판정하지 않고 실제 후속 eventId 전달·slot 활성 연결을 대조한다.
-
-### 행동 로그 도착 확인 (L6, Infra#79)
-
-구매자 화면 조작 → Catalog 수집 API → `event_outbox` → CDC → Kafka → ClickHouse `analytics.events_raw`까지 실제로 이어지는지 독립 스택에서 확인한다. 완료 기준은 두 가지다: 화면 조작 뒤 5분 안에 raw 도착, 같은 기록을 다시 보내도 정제 뷰(`analytics.v_behavior_events`)에서 1건.
-
-`behavior_e2e.py`는 `docker-compose.yml`에 `behavior-e2e.compose.yml`(DB `catalog`, ClickHouse)을 덧씌운 project `kafka-cdc-behavior-<고유 접미사>`만 다룬다. 포트는 위 독립 smoke와 같다(`15432/39092/18083`, ClickHouse는 포트를 열지 않는다). 공용 스택, kind, 다른 project는 건드리지 않는다.
-
-```sh
-P=kafka-cdc-behavior-my-run
-python3 local/cdc/behavior_e2e.py up --project $P
-```
-
-Backend 저장소 루트에서 Catalog를 이 스택에 붙여 띄운다. Flyway가 V9 `event_outbox`를 만든다. ES, Commerce, Member는 없어도 수집 API는 동작한다(비회원 기록).
-
-```sh
-node scripts/local/auth-env.cjs create --out build/local/msa-auth
-CATALOG_DATASOURCE_URL=jdbc:postgresql://localhost:15432/catalog \
-POSTGRES_USER=cdc_smoke POSTGRES_PASSWORD=cdc_smoke_local KAFKA_PORT=39092 \
-CATALOG_SEARCH_ENABLED=false \
-node scripts/local/auth-env.cjs exec catalog --env build/local/msa-auth/env.json -- \
-  java -jar services/catalog-service/build/libs/catalog-service-0.0.1-SNAPSHOT.jar \
-  --spring.profiles.active=local --server.port=18282 --catalog.coupons.sync.enabled=false
-```
-
-다시 Infra에서 CDC 역할, publication, 커넥터 등록과 ClickHouse 스키마(`topics.txt` 전체, 브로커 `kafka:9092`)를 적용한다.
-
-```sh
-python3 local/cdc/behavior_e2e.py wire --project $P
-```
-
-Frontend 저장소에서 기록을 켜고 Catalog 주소만 바꿔 띄운 뒤, 브라우저로 홈 → 상품 상세 → `바로 구매`를 누르고 탭을 숨기거나 닫는다(남은 기록을 바로 보낸다). 상품 조회는 모의 응답이어도 되고, 기록 요청(`/api/catalog/v1/behavior-events`)만 실제 Catalog로 가면 된다. 방문자 ID는 개발자 도구에서 `localStorage['shoppinglive:analytics:visitor-id']`로 본다.
-
-```sh
-VITE_TRACKING_ENABLED=true CATALOG_URL=http://127.0.0.1:18282 npm run dev
-```
-
-```sh
-python3 local/cdc/behavior_e2e.py wait --project $P --visitor-id <방문자 ID>
-python3 local/cdc/behavior_e2e.py dup  --project $P --visitor-id <방문자 ID> --catalog-url http://127.0.0.1:18282
-python3 local/cdc/behavior_e2e.py down --project $P
-```
-
-| 명령 | 확인하는 것 |
-|---|---|
-| `wait` | 방문, 상품 상세, 구매 클릭이 raw에 오고, Outbox 행 수만큼 raw에 있음. 행마다 행동 시각(`occurredAt`) → raw 도착(`received_at`) 시간. 5분을 넘거나 DLQ가 생기면 실패 |
-| `dup` | 같은 묶음을 수집 API로 다시 보내면 `202`, `accepted` 그대로, Outbox 행은 늘지 않음. 같은 key와 본문을 Kafka에 한 번 더 넣으면 raw는 2행, `v_behavior_events`는 1행 |
-| `down` | 이 project의 컨테이너, 네트워크, 볼륨만 지운다(`-v`). 다른 project는 지우지 않는다 |
-
-`--report <파일>`을 주면 결과 JSON을 남긴다. 로그인 회원 기록(`memberId`)과 `장바구니 담기`(ADD_TO_CART)는 Member, CommerceCore가 필요해 이 절차에 넣지 않았다.

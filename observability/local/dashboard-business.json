@@ -32,7 +32,7 @@
     {
       "id": 1,
       "title": "GMV",
-      "description": "선택 기간 결제 성공(PaymentSucceeded) 금액(paidAmount, 할인 뒤) 합. 한 결제 묶음이 1건. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "description": "선택 기간 결제 완료(OrderPaid) 금액(할인 뒤) 합. 주문 하나가 1건. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -146,7 +146,7 @@
     {
       "id": 2,
       "title": "순매출",
-      "description": "GMV에서 같은 기간에 완료된 환불(RefundCompleted의 refundedAmount)을 뺀 금액. 환불은 완료 시각의 기간에 잡힌다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 날짜 기준은 환불 완료일이다(지난 기간 판매가 이번 기간에 환불되면 이번 기간에서 빠진다). 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "description": "GMV에서 같은 기간에 완료된 환불(OrderRefunded의 이번 환불분)을 뺀 금액. 환불은 완료 시각의 기간에 잡힌다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 날짜 기준은 환불 완료일이다(지난 기간 판매가 이번 기간에 환불되면 이번 기간에서 빠진다). 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -260,7 +260,7 @@
     {
       "id": 3,
       "title": "객단가",
-      "description": "GMV ÷ 결제 성공 건수(결제 묶음 수). 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "description": "GMV ÷ 주문 수. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -374,7 +374,7 @@
     {
       "id": 4,
       "title": "쿠폰 사용률",
-      "description": "선택 기간에 발급된 쿠폰(CouponIssued) 중, 같은 회원이 그 쿠폰으로 결제(PaymentSucceeded의 couponId)한 비율. 발급 뒤 지금까지의 사용을 센다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 비율의 분모가 0이면 -, 기간에 기록이 없으면 데이터 없음. 발급 1건 = 회원과 쿠폰 한 쌍. 발급 뒤 지금까지의 사용을 세므로 이번 기간 발급분은 아직 쓸 시간이 짧아 직전 기간보다 낮게 나오기 쉽다. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
+      "description": "선택 기간에 발급된 쿠폰 중, 같은 회원이 그 쿠폰을 적용해 결제한 비율. 발급 1건 = 회원과 쿠폰 한 쌍. 발급 뒤 지금까지의 사용을 세므로 이번 기간 발급분은 직전 기간보다 낮게 나오기 쉽다. 직전 기간 = 선택 기간을 같은 길이만큼 앞으로 옮긴 기간. 제외 회원은 빠지고 같은 이벤트는 한 번만 센다.",
       "type": "stat",
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -1020,7 +1020,7 @@
           "editorType": "sql",
           "queryType": "table",
           "format": 1,
-          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT metric AS `지표`, sum(source_events) AS `원천 이벤트`, sum(metric_events) AS `지표 반영`, sum(gap) AS `차이` FROM analytics.v_metric_reconcile WHERE day >= d0 AND day <= d1 AND metric IN ('결제 성공', '환불 완료', '쿠폰 발급') GROUP BY metric ORDER BY metric"
+          "rawSql": "WITH toDate($__fromTime, 'Asia/Seoul') AS d0, toDate($__toTime - toIntervalSecond(1), 'Asia/Seoul') AS d1 SELECT metric AS `지표`, sum(source_events) AS `원천 이벤트`, sum(metric_events) AS `지표 반영`, sum(gap) AS `차이` FROM analytics.v_metric_reconcile WHERE day >= d0 AND day <= d1 AND metric IN ('결제 성공', '환불 완료', '쿠폰 발급', '행동 기록') GROUP BY metric ORDER BY metric"
         }
       ],
       "fieldConfig": {
