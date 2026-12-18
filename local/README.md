@@ -143,9 +143,9 @@ ANALYTICS_CATALOG_SERVICE_TOKEN="$(jq -r .env.ANALYTICS_CATALOG_SERVICE_TOKEN <B
 
 ## 로컬 통합 환경 실행 절차
 
-한 PC에서 쇼핑 → 결제 → 환불 → 판매자 매출 분석을 이어서 확인하는 절차다. 미들웨어는 Compose, Backend 앱 7개와 Frontend(Vite)는 호스트에서 실행한다. `local/team`(kind)은 쓰지 않는다. 샘플 데이터 입력은 `local/sample/seed.py`로 한다(작성 중).
+한 PC에서 쇼핑 → 결제 → 환불 → 판매자 매출 분석을 이어서 확인하는 절차다. 미들웨어는 Compose, Backend 앱과 Frontend(Vite)는 호스트에서 실행한다. `local/team`(kind)은 쓰지 않는다. 빈 환경(새 볼륨)에서 아래 순서로 실행해 확인했다.
 
-1. 미들웨어와 ClickHouse. `analytics` 프로필은 `kafka-init`이 토픽을 만든 뒤에 뜬다.
+1. 미들웨어와 ClickHouse. `clickhouse`는 `kafka-init`이 토픽을 만든 뒤에 뜬다.
 
    ```sh
    docker compose --env-file local/.env -f local/docker-compose.yml --profile analytics up -d --wait
@@ -153,16 +153,19 @@ ANALYTICS_CATALOG_SERVICE_TOKEN="$(jq -r .env.ANALYTICS_CATALOG_SERVICE_TOKEN <B
      python3 analytics/clickhouse/apply.py --local --apply
    ```
 
-2. Backend 7개를 [Backend 로컬 안내](https://github.com/2026-2-rising-sun/Backend/blob/dev/scripts/local/README.md)대로 실행하되 아래 값을 맞춘다.
+2. Backend 앱 6개(Member 8081, Catalog 8082, CommerceCore 8083, Notification 8085, Payment 8086, Analytics 8087)를 [Backend 로컬 안내](https://github.com/2026-2-rising-sun/Backend/blob/dev/scripts/local/README.md)대로 실행하되 아래 값을 맞춘다. Live(8084)는 쇼핑·결제·매출 분석에 필요 없다.
 
    | 환경 변수 | 값 | 이유 |
    |---|---|---|
-   | `CLICKHOUSE_API_PASSWORD` | `local/.env`의 같은 이름 값 (Compose 기본 `changeme`) | Backend 기본값은 빈 값이라 다르면 매출 분석이 503이다 |
-   | `MEMBER_LOCAL_TEST_ACCOUNTS_ENABLED` | `true` (member 기본값) | 로컬 테스트 구매자·판매자 계정 |
-   | `CATALOG_RANKING_CRON` | `0 * * * * *` | 랭킹 재계산을 매시 5분에서 매분으로 줄인다. 기본 조회수 집계(flush)는 1분 |
+   | `CLICKHOUSE_API_PASSWORD` | `local/.env`의 같은 이름 값. 비워 두면 Compose 기본 `changeme` | Backend 기본값은 빈 값이라 다르면 매출 분석이 503이다 |
+   | `MEMBER_LOCAL_TEST_ACCOUNTS_ENABLED` | `true` (Member 기본값) | 구매자 `user@local.test`와 판매자 `seller@local.test`~`seller10@local.test` 10명(로그인 ID가 곧 비밀번호). 판매자 이름이 브랜드명이다 |
+   | `CATALOG_RANKING_CRON` | `0 * * * * *` | 랭킹 재계산을 매시 5분에서 매분으로 줄인다(환경 변수로 바뀌는 것을 로그로 확인했다). 조회수 집계(flush)는 기본 1분 |
+
+   이미 쓰던 로컬 DB라면 Member DB(`members` 테이블)를 초기화하거나 새 DB로 시작해야 판매자 이름(=브랜드명)이 반영된다. 기존 회원 이름은 바뀌지 않는다. 이전 Core·Catalog 볼륨도 그대로 쓰지 말고 새 볼륨(`docker compose -p <새 이름> ...`)으로 시작한다.
 
 3. Frontend: `VITE_TRACKING_ENABLED=true npm run dev:api`처럼 행동 기록 전송을 켠다. 랭킹은 Backend#533 이후 행동 기록에서 집계된다.
-4. 샘플 데이터: `python3 local/sample/seed.py` (작성 중). 두 번 실행해도 상품·쿠폰·주문이 늘지 않는다.
+4. 샘플 데이터: `python3 local/sample/seed.py`. 판매자 10곳의 상품 42개([표](sample/products.md), 사진은 Unsplash·Pexels 무료 사진이고 출처를 표에 적었다), 쿠폰 4개, 결제 완료 주문 6건을 공개 API로 넣는다. 사진 URL을 받아 올리므로 인터넷이 필요하다. 상품이 ON_SALE이 될 때까지 기다린다. 서버 목록을 이름으로 대조하고 멱등 키는 `uuid5`라서 다시 실행해도 상품·쿠폰·주문이 늘지 않는다(상세 조회만 더 쌓인다). 주소는 `MEMBER_URL`·`CATALOG_URL`·`CORE_URL`로 바꾼다.
+5. 확인: 랭킹은 시드 1~2분 뒤 `curl 'localhost:8082/v1/products?sort=RANKING'`에 반영된다. 매출 분석은 판매자로 로그인해 `localhost:8087/v1/seller/sales-summary?from=<오늘>&to=<오늘>`이 200이면 된다(`sku-rankings`, `coupon-performance`도 같다). 주문은 Kafka로 ClickHouse에 쌓여 몇 초 뒤 보인다.
 
 ## Backend 연결 정보
 
