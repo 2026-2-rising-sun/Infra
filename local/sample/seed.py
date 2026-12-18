@@ -96,8 +96,12 @@ def parse_table():
             for o in originals.split('<br>'):
                 n, p = re.fullmatch(r'(.+): ([\d,]+)원', o).groups()
                 orig[n] = int(p.replace(',', ''))
-        products.append({'brand': brand, 'name': name, 'category': category, 'options': opts, 'orig': orig,
+        products.append({'no': int(cells[0]), 'brand': brand, 'name': name, 'category': category, 'options': opts, 'orig': orig,
                          'today': today == 'O', 'image': re.search(r'\((https?://[^)]+)\)', image).group(1)})
+    texts = {int(n): '\n'.join(l for l in body.splitlines() if l.strip())
+             for n, body in re.findall(r'^### (\d+)\. [^\n]*\n(.*?)(?=^### |\Z)', TABLE.read_text().split('\n## 상품 설명\n')[1], re.S | re.M)}
+    for p in products:
+        p['description'] = texts[p['no']]  # 설명이 없으면 KeyError 로 바로 멈춘다
     return products
 
 
@@ -110,7 +114,7 @@ def request_body(p):
     kind = option_type([n for n, _, _ in p['options']])
     cheapest = min(p['options'], key=lambda o: o[1])
     body = {'name': p['name'], 'category': p['category'], 'brandName': p['brand'],
-            'description': f"{p['brand']}의 {p['name']}입니다. 샘플 데이터로 등록한 상품입니다.",
+            'description': p['description'],
             'skus': [{'options': [{'type': kind, 'value': n}], 'price': price, 'initialStock': stock} for n, price, stock in p['options']]}
     original = p['orig'].get(cheapest[0])  # 대표 가격(가장 싼 옵션)의 정가만 쓴다
     if original and original > cheapest[1]:
