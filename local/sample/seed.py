@@ -160,13 +160,14 @@ def register_products(products, tokens):
     return created
 
 
-def wait_on_sale(tokens, expected):
-    """모든 상품이 ON_SALE 이 될 때까지 기다린다. READY 는 Core 등록 중이라 기다리고(Catalog 가 1분마다 다시 등록한다), 그 밖의 상태는 오류다."""
+def wait_on_sale(tokens, expected, created):
+    """READY(Core 등록 중)가 아닐 때까지 기다린다(Catalog 가 1분마다 다시 등록한다). 이번에 새로 등록한 상품은 ON_SALE 이어야 하고,
+    이전 실행에서 있던 상품은 판매자가 바꿨을 수 있어 SOLD_OUT·PRIVATE 도 받아들인다."""
     deadline = time.time() + 300
     while True:
         by_name = {x['name']: x for t in tokens.values() for x in seller_products(t)}
         status = {n: by_name.get(n, {}).get('status', 'READY') for n in expected}
-        stuck = {n: s for n, s in status.items() if s not in ('READY', 'ON_SALE')}
+        stuck = {n: s for n, s in status.items() if n in created and s not in ('READY', 'ON_SALE')}
         if stuck:
             sys.exit(f'ON_SALE 이 아닌 최종 상태의 상품: {stuck}')
         pending = [n for n, s in status.items() if s == 'READY']
@@ -223,7 +224,7 @@ def main():
     products = parse_table()
     tokens = {brand: login(f'{LOGINS[brand]}@local.test') for brand in SELLERS}
     created = register_products(products, tokens)
-    by_name = wait_on_sale(tokens, [p['name'] for p in products])
+    by_name = wait_on_sale(tokens, [p['name'] for p in products], set(created))
     seed_coupons(tokens, by_name)
     seed_views(by_name, products)
     seed_orders(by_name, products)
