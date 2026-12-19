@@ -37,3 +37,6 @@ __pycache__/
 
 # AWS NLB 주소를 다음 apply에서도 유지하는 로컬 값
 /terraform/envs/dev/aws-runtime.auto.tfvars.json
+
+# local/demo.sh 실행 상태(로그·PID)
+local/.demo/

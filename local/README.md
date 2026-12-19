@@ -44,6 +44,8 @@ Infra #58과 [Backend #379](https://github.com/2026-2-rising-sun/Backend/pull/37
 
 Backend payment-service 를 `local` 프로필로 띄우면 결제 승인을 실제 토스 대신 여기로 보낸다. 실제 토스 테스트 환경은 Backend 를 `local,toss-real` 프로필로 띄울 때만 쓴다.
 
+브라우저 결제 인증도 여기서 흉내 낸다. Frontend 를 `VITE_PG_AUTH_DOUBLE_URL=http://127.0.0.1:59080` 으로 띄우면 결제창 대신 `POST /fixture/authentications` 가 항상 인증 성공과 `pk-ok-<uuid>` 결제 키를 돌려주고(CORS 허용), 이어지는 승인은 위 S1 시나리오로 성공한다. 응답 정의는 `mocks/toss/mappings/auth-double.json` 이다.
+
 | 승인 요청의 paymentKey (`pk-<시나리오>` 또는 `pk-<시나리오>-<아무값>`) | 응답 (orderId·금액은 요청 값, `pk-mismatch` 금액만 1) |
 |---|---|
 | 아래 시나리오 키가 아닌 값 | 요청한 orderId·금액으로 승인(DONE) |
@@ -160,10 +162,11 @@ ANALYTICS_CATALOG_SERVICE_TOKEN="$(jq -r .env.ANALYTICS_CATALOG_SERVICE_TOKEN <B
    | `CLICKHOUSE_API_PASSWORD` | `local/.env`의 같은 이름 값. 비워 두면 Compose 기본 `changeme` | Backend 기본값은 빈 값이라 다르면 매출 분석이 503이다 |
    | `MEMBER_LOCAL_TEST_ACCOUNTS_ENABLED` | `true` (Member 기본값) | 구매자 `user@local.test`와 판매자 `seller@local.test`~`seller10@local.test` 10명(로그인 ID가 곧 비밀번호). 판매자 이름이 브랜드명이다 |
    | `CATALOG_RANKING_CRON` | `0 * * * * *` | 랭킹 재계산을 매시 5분에서 매분으로 줄인다(환경 변수로 바뀌는 것을 로그로 확인했다). 조회수 집계(flush)는 기본 1분 |
+   | `PAYMENT_PG_MOCK2_BASE_URL`, `PAYMENT_PG_MOCK2_SECRET_KEY` | `http://localhost:59081`, `local-mock-secret` | 토스 장애 때 고르는 2차 가짜 PG(MOCK_2). 없으면 대체 결제를 확인할 수 없다 |
 
    이미 쓰던 로컬 DB라면 Member DB(`members` 테이블)를 초기화하거나 새 DB로 시작해야 판매자 이름(=브랜드명)이 반영된다. 기존 회원 이름은 바뀌지 않는다. 이전 Core·Catalog 볼륨도 그대로 쓰지 말고 새 볼륨(`docker compose -p <새 이름> ...`)으로 시작한다.
 
-3. Frontend: `VITE_TRACKING_ENABLED=true npm run dev:api`처럼 행동 기록 전송을 켠다. 랭킹은 Backend#533 이후 행동 기록에서 집계된다.
+3. Frontend: `VITE_TRACKING_ENABLED=true VITE_PG_AUTH_DOUBLE_URL=http://127.0.0.1:59080 npm run dev:api`. 행동 기록 전송을 켜야 랭킹이 쌓인다(Backend#533). `VITE_PG_AUTH_DOUBLE_URL`은 결제창 대신 가짜 토스의 결제 인증 대역(`POST /fixture/authentications`, `mocks/toss/mappings/auth-double.json`)을 쓰게 해서, 브라우저에서 결제하기를 누르면 바로 인증·승인까지 끝난다(항상 성공, 결제 키 `pk-ok-<uuid>`). 이 값이 없으면 결제 단계에서 "테스트 인증 대역에 연결하지 못했어요"가 난다.
 4. 샘플 데이터: `python3 local/sample/seed.py`. 판매자 10곳의 상품 42개([표](sample/products.md), 사진은 Unsplash·Pexels 무료 사진이고 출처를 표에 적었다), 쿠폰 4개, 결제 완료 주문 6건을 공개 API로 넣는다. 사진 URL을 받아 올리므로 인터넷이 필요하다. 상품이 ON_SALE이 될 때까지 기다린다. 서버 목록을 이름으로 대조하고 멱등 키는 `uuid5`라서 다시 실행해도 상품·쿠폰·주문이 늘지 않는다(상세 조회만 더 쌓인다). 주소는 `MEMBER_URL`·`CATALOG_URL`·`CORE_URL`로 바꾼다. 이미 등록된 상품의 설명은 바뀌지 않는다. 새 설명을 반영하려면 볼륨을 초기화하고 다시 시드한다.
 5. 확인: 랭킹은 시드 1~2분 뒤 `curl 'localhost:8082/v1/products?sort=RANKING'`에 반영된다. 매출 분석은 판매자로 로그인해 `localhost:8087/v1/seller/sales-summary?from=<오늘>&to=<오늘>`이 200이면 된다(`sku-rankings`, `coupon-performance`도 같다). 주문은 Kafka로 ClickHouse에 쌓여 몇 초 뒤 보인다.
 

@@ -1,0 +1,37 @@
+{
+  "mappings": [
+    {
+      "name": "결제 인증 대역 CORS 사전 확인",
+      "request": {
+        "method": "OPTIONS",
+        "urlPath": "/fixture/authentications"
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type"
+        }
+      }
+    },
+    {
+      "name": "결제 인증 대역: 항상 인증 성공, 승인 시나리오는 pk-ok",
+      "request": {
+        "method": "POST",
+        "urlPath": "/fixture/authentications"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "transformers": [
+          "response-template"
+        ],
+        "body": "{\"label\":\"PG_AUTH_DOUBLE\",\"outcome\":\"authenticated\",\"paymentKey\":\"pk-ok-{{randomValue type='UUID'}}\",\"orderId\":\"{{jsonPath request.body '$.pgOrderId'}}\",\"amount\":{{jsonPath request.body '$.amount'}} }"
+      }
+    }
+  ]
+}
