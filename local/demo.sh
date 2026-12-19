@@ -44,7 +44,8 @@ fi
 set -a; . "$INFRA_DIR/local/.env"; set +a
 
 # 2. 미들웨어(PostgreSQL·Kafka·Redis·Elasticsearch·가짜 PG·ClickHouse)
-"${COMPOSE[@]}" up -d --wait
+# 처음 기동하는 ClickHouse 는 초기화가 길어 상태 검사 한도를 넘길 수 있어 한 번 더 기다린다
+"${COMPOSE[@]}" up -d --wait || "${COMPOSE[@]}" up -d --wait
 
 # 3. Backend 서비스 간 인증 정보와 실행 파일
 cd "$BACKEND_DIR"
