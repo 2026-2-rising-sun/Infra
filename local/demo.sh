@@ -13,7 +13,8 @@ FRONTEND_PORT="${FRONTEND_PORT:-5173}"
 STATE="$INFRA_DIR/local/.demo"
 APPS=(member catalog commercecore payment notification analytics)
 PORTS=(8081 8082 8083 8086 8085 8087)
-COMPOSE=(docker compose --env-file "$INFRA_DIR/local/.env" -f "$INFRA_DIR/local/docker-compose.yml" --profile analytics)
+# 개발용 로컬 볼륨과 섞이지 않게 별도 Compose 프로젝트(볼륨)를 쓴다. 기존 볼륨의 비밀번호가 달라 앱이 DB 인증에 실패하는 것을 막는다
+COMPOSE=(docker compose -p shoppinglive-demo --env-file "$INFRA_DIR/local/.env" -f "$INFRA_DIR/local/docker-compose.yml" --profile analytics)
 
 stop_processes() {
   for pid_file in "$STATE"/*.pid; do
