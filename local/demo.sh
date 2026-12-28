@@ -84,12 +84,17 @@ CLICKHOUSE_API_PASSWORD="${CLICKHOUSE_API_PASSWORD:-changeme}"  # 예전 .env �
 export POSTGRES_PORT REDIS_PORT KAFKA_PORT POSTGRES_USER POSTGRES_PASSWORD CLICKHOUSE_API_PASSWORD
 export PAYMENT_PG_MOCK2_BASE_URL="http://localhost:${PG_MOCK2_PORT:-59081}" PAYMENT_PG_MOCK2_SECRET_KEY=local-mock-secret
 export CATALOG_RANKING_CRON='0 * * * * *'
+# .env 에서 검색·가짜 토스 포트를 바꾸면 컨테이너만 바뀌므로 앱에도 같은 주소를 넘긴다
+export CATALOG_ELASTICSEARCH_URIS="http://localhost:${ELASTICSEARCH_PORT:-9200}"
 for i in "${!APPS[@]}"; do
   app="${APPS[$i]}"
   [ -f "$STATE/$app.pid" ] && kill -0 "$(cat "$STATE/$app.pid")" 2>/dev/null && continue
   require_free_port "$app" "${PORTS[$i]}"  # 빌드하는 사이에 잡혔을 수 있어 띄우기 직전에 다시 본다
+  args=(--spring.profiles.active=local)
+  # Payment local 프로필은 가짜 토스 주소를 localhost:59080 으로 고정해 둔다. 실행 인자로 덮어쓴다
+  if [ "$app" = payment ]; then args+=("--payment.toss.base-url=http://localhost:${TOSS_MOCK_PORT:-59080}"); fi
   nohup node scripts/local/auth-env.cjs exec "$app" --env build/local/msa-auth/env.json -- \
-    java -jar "services/$app-service/build/libs/$app-service-0.0.1-SNAPSHOT.jar" --spring.profiles.active=local \
+    java -jar "services/$app-service/build/libs/$app-service-0.0.1-SNAPSHOT.jar" "${args[@]}" \
     > "$STATE/$app.log" 2>&1 &
   echo $! > "$STATE/$app.pid"
 done
