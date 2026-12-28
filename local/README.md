@@ -145,6 +145,8 @@ ANALYTICS_CATALOG_SERVICE_TOKEN="$(jq -r .env.ANALYTICS_CATALOG_SERVICE_TOKEN <B
 
 ## 로컬 통합 환경 실행 절차
 
+한 번에 띄우려면 `local/demo.sh up`을 쓴다. 아래는 같은 환경을 단계별로 직접 띄우는 방법이다.
+
 한 PC에서 쇼핑 → 결제 → 환불 → 판매자 매출 분석을 이어서 확인하는 절차다. 미들웨어는 Compose, Backend 앱과 Frontend(Vite)는 호스트에서 실행한다. `local/team`(kind)은 쓰지 않는다. 빈 환경(새 볼륨)에서 아래 순서로 실행해 확인했다.
 
 1. 미들웨어와 ClickHouse. `clickhouse`는 `kafka-init`이 토픽을 만든 뒤에 뜬다.
@@ -164,7 +166,7 @@ ANALYTICS_CATALOG_SERVICE_TOKEN="$(jq -r .env.ANALYTICS_CATALOG_SERVICE_TOKEN <B
    | `CATALOG_RANKING_CRON` | `0 * * * * *` | 랭킹 재계산을 매시 5분에서 매분으로 줄인다(환경 변수로 바뀌는 것을 로그로 확인했다). 조회수 집계(flush)는 기본 1분 |
    | `PAYMENT_PG_MOCK2_BASE_URL`, `PAYMENT_PG_MOCK2_SECRET_KEY` | `http://localhost:59081`, `local-mock-secret` | 토스 장애 때 고르는 2차 가짜 PG(MOCK_2). 없으면 대체 결제를 확인할 수 없다 |
 
-   이미 쓰던 로컬 DB라면 Member DB(`members` 테이블)를 초기화하거나 새 DB로 시작해야 판매자 이름(=브랜드명)이 반영된다. 기존 회원 이름은 바뀌지 않는다. 이전 Core·Catalog 볼륨도 그대로 쓰지 말고 새 볼륨(`docker compose -p <새 이름> ...`)으로 시작한다.
+   이미 쓰던 로컬 DB라면 Member DB(`members` 테이블)를 초기화하거나 새 DB로 시작해야 판매자 이름(=브랜드명)이 반영된다. 기존 회원 이름은 바뀌지 않는다. 이전 Core·Catalog 볼륨도 그대로 쓰지 말고 새 볼륨(`docker compose -p <새 이름> ...`)으로 시작한다. 컨테이너 이름이 고정돼 있어 기존 스택을 `docker compose -f local/docker-compose.yml --profile '*' down`으로 먼저 내려야 한다(볼륨은 남는다).
 
 3. Frontend: `VITE_TRACKING_ENABLED=true VITE_PG_AUTH_DOUBLE_URL=http://127.0.0.1:59080 npm run dev:api`. 행동 기록 전송을 켜야 랭킹이 쌓인다(Backend#533). `VITE_PG_AUTH_DOUBLE_URL`은 결제창 대신 가짜 토스의 결제 인증 대역(`POST /fixture/authentications`, `mocks/toss/mappings/auth-double.json`)을 쓰게 해서, 브라우저에서 결제하기를 누르면 바로 인증·승인까지 끝난다(항상 성공, 결제 키 `pk-ok-<uuid>`). 이 값이 없으면 결제 단계에서 "테스트 인증 대역에 연결하지 못했어요"가 난다.
 4. 샘플 데이터: `python3 local/sample/seed.py`. 판매자 10곳의 상품 42개([표](sample/products.md), 사진은 Unsplash·Pexels 무료 사진이고 출처를 표에 적었다), 쿠폰 4개, 결제 완료 주문 6건을 공개 API로 넣는다. 사진 URL을 받아 올리므로 인터넷이 필요하다. 상품이 ON_SALE이 될 때까지 기다린다. 서버 목록을 이름으로 대조하고 멱등 키는 `uuid5`라서 다시 실행해도 상품·쿠폰·주문이 늘지 않는다(상세 조회만 더 쌓인다). 주소는 `MEMBER_URL`·`CATALOG_URL`·`CORE_URL`로 바꾼다. 이미 등록된 상품의 설명은 바뀌지 않는다. 새 설명을 반영하려면 볼륨을 초기화하고 다시 시드한다.

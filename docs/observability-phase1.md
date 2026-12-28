@@ -2,7 +2,7 @@
 
 목표는 **프론트에서 구매 버튼을 누른 뒤 API → DB/Outbox → Kafka → 소비 서비스까지 실제로 확인하고, 이후 부하테스트의 기준점을 만드는 것**이다. 구현 시점은 2026-10-22이며 수치는 단일 개발 환경의 기능 검증 결과다.
 
-**팀원이 처음 설치할 때는 [최초 설치·실행 가이드](../local/team/README.md)의 `make setup` → `make start`를 사용한다.** 아래 기존 환경 수동 적용 절차와 구분한다. 새 전용 클러스터 `shoppinglive-team`과 원격 고정 커밋으로 검증했으며, 기존 Frontend 미커밋 파일은 실행에 필요하지 않다.
+**팀원이 처음 설치할 때는 [`local/demo.sh up`](../local/demo.sh)으로 현재 서비스를 띄운다.** 이 문서의 kind 관측 환경은 서비스 분리 전 구조이고 `demo.sh`에는 이 관측 스택(Prometheus·Loki·Tempo)이 없다. 당시 안내한 [최초 설치·실행 가이드](../local/team/README.md)의 `make setup` → `make start`는 고정한 커밋이 원격에 없어 지금은 checkout에서 실패한다. 아래 기록은 기존 환경 수동 적용 절차와 구분한다. 당시 새 전용 클러스터 `shoppinglive-team`과 원격 고정 커밋으로 검증했으며, 기존 Frontend 미커밋 파일은 실행에 필요하지 않았다.
 
 ### 팀원 최초 설치 검증
 

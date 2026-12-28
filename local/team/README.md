@@ -1,5 +1,7 @@
 # 팀원 최초 설치·실행
 
+> 서비스 분리 전 구조(member·shopping·commerce·live·notification)다. 현재 서비스는 [local/demo.sh](../demo.sh)로 띄운다. 아래 `make setup`·`make local-setup`은 고정한 커밋이 원격에 없어 checkout에서 실패한다.
+
 ## 별도 로컬 실행 (2026-10-31 기준 dev 커밋)
 
 별도 환경에서 Backend `5c564d5d`, Frontend `ec5d9ff`를 실행한다. 2026-10-31에 확인한 dev 커밋으로 고정하며 최신 브랜치를 자동으로 따라가지 않는다. 기존 작업 폴더의 미커밋 변경은 포함하지 않는다. GitHub 접근 및 아래 최초 준비 조건이 필요하다.

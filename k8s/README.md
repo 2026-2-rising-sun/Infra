@@ -103,6 +103,8 @@ kubectl kustomize k8s/overlays/dev
 
 ## 로컬 kind 클러스터에서 dev 띄우기
 
+> 서비스 분리 전 구조(member·shopping·commerce·live·notification)다. 현재 서비스는 [local/demo.sh](../local/demo.sh)로 띄운다.
+
 공유 dev 환경에 올리기 전에 서비스 5개와 미들웨어를 한 번에 띄워 보는 절차다.
 서비스 이미지는 아직 CI 가 올리지 않으므로 Backend 레포를 옆에 받아 로컬에서 만든다(1-2 단계).
 
