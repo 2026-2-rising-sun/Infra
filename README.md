@@ -8,7 +8,7 @@ ShoppingLive의 로컬 개발 환경과 쿠버네티스 배포 구성을 관리�
 
 ```
 Infra/
-├── local/           Docker Compose 미들웨어, 팀원용 kind 실행
+├── local/           로컬 전체 실행(demo.sh), Docker Compose 미들웨어
 ├── k8s/             kustomize base와 overlays(dev, perf, demo)
 ├── platform/        kind 플랫폼 구성(Gateway API, Envoy Gateway, Strimzi)
 ├── observability/   로그·메트릭·트레이스
@@ -35,21 +35,25 @@ Infra/
 
 ## 시작하기
 
-전체 서비스를 한 번에 띄울 때는 kind를 씁니다. 처음 한 번 `make setup`, 이후에는 `make start`만 실행하면 돼요.
+샘플 데이터가 들어간 전체 서비스를 한 번에 띄울 때는 `local/demo.sh`를 씁니다. Docker, Java 21, Node.js 24, Python 3을 준비하고 세 저장소를 같은 폴더에 받아 주세요. Backend와 Frontend는 `dev` 브랜치를 써요.
 
 ```sh
-make setup
-make start
+git clone -b dev https://github.com/2026-2-rising-sun/Backend.git
+git clone -b dev https://github.com/2026-2-rising-sun/Frontend.git
+git clone https://github.com/2026-2-rising-sun/Infra.git
+cd Infra
+local/demo.sh up     # http://127.0.0.1:5173. 처음 실행은 빌드와 이미지 받기로 10분 이상 걸려요
+local/demo.sh down   # 내리기. 데이터는 남아요
 ```
 
-백엔드를 호스트에서 직접 실행할 때는 미들웨어만 Compose로 띄웁니다.
+백엔드를 호스트에서 직접 실행할 때는 미들웨어만 Compose로 띄웁니다. `local/.env`는 처음 한 번만 만들고 `<set-a-local-password>` 자리에 로컬 전용 비밀번호를 채워 주세요. `demo.sh`가 만든 `.env`를 다시 복사해 덮어쓰면 기존 볼륨의 비밀번호와 달라져 앱이 DB에 붙지 못해요.
 
 ```sh
-cp local/.env.example local/.env
+cp local/.env.example local/.env   # 처음 한 번만
 docker compose -f local/docker-compose.yml up -d
 ```
 
-자세한 준비 과정은 [팀원 설치 가이드](local/team/README.md)와 [Compose 안내](local/README.md)에 있어요.
+자세한 준비 과정은 [Compose 안내](local/README.md)에 있어요.
 
 ## 문서
 
