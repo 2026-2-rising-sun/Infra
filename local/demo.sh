@@ -35,6 +35,14 @@ esac
 for tool in docker java node npm python3 curl; do
   command -v "$tool" >/dev/null || { echo "필요한 도구가 없습니다: $tool (Docker, Java 21, Node, Python 3)"; exit 1; }
 done
+# 컨테이너 이름이 고정돼 있어, 다른 Compose 프로젝트로 띄운 같은 스택이 남아 있으면(멈춰 있어도) 이름이 겹친다
+conflict="$(docker ps -a --format '{{.Label "com.docker.compose.project"}} {{.Names}}' \
+  | grep -E ' shoppinglive-(postgres|redis|kafka|toss-mock|pg-mock2|elasticsearch|clickhouse|grafana)$' | grep -v '^shoppinglive-demo ' || true)"
+if [ -n "$conflict" ]; then
+  printf '이미 있는 로컬 스택과 컨테이너 이름이 겹칩니다(프로젝트, 컨테이너):\n%s\n' "$conflict"
+  echo "먼저 내린 뒤 다시 실행하세요. 볼륨은 남습니다: docker compose -p <프로젝트> -f local/docker-compose.yml --profile '*' down"
+  exit 1
+fi
 mkdir -p "$STATE"
 
 # 1. 로컬 설정 파일: 없으면 예시에서 만들고 비밀번호 자리에 로컬 전용 값을 넣는다
@@ -42,7 +50,21 @@ if [ ! -f "$INFRA_DIR/local/.env" ]; then
   sed 's/<set-a-local-password>/localdemo/' "$INFRA_DIR/local/.env.example" > "$INFRA_DIR/local/.env"
   echo "local/.env 를 만들었습니다(로컬 전용 비밀번호 localdemo)."
 fi
+if grep -q '^[^#]*=<set-a-local-password>' "$INFRA_DIR/local/.env"; then
+  echo "local/.env 의 <set-a-local-password> 자리에 로컬 전용 비밀번호를 채운 뒤 다시 실행하세요."; exit 1
+fi
 set -a; . "$INFRA_DIR/local/.env"; set +a
+
+# 앱 포트를 다른 프로세스가 쓰고 있으면 앱은 뜨지 못하는데 기동 대기는 그쪽 응답을 보고 넘어간다.
+# 오래 걸리는 빌드 전에 먼저 확인한다. 이미 떠 있는 demo 앱(up 을 다시 실행한 경우)은 건너뛴다
+require_free_port() {  # <앱> <포트>
+  if [ -f "$STATE/$1.pid" ] && kill -0 "$(cat "$STATE/$1.pid")" 2>/dev/null; then return 0; fi
+  (exec 3<>"/dev/tcp/127.0.0.1/$2") 2>/dev/null || return 0
+  echo "$1 앱이 쓸 $2 포트를 다른 프로세스가 쓰고 있습니다. 그 프로세스를 끝낸 뒤 다시 실행하세요(확인: lsof -nP -iTCP:$2 -sTCP:LISTEN)."
+  exit 1
+}
+for i in "${!APPS[@]}"; do require_free_port "${APPS[$i]}" "${PORTS[$i]}"; done
+require_free_port frontend "$FRONTEND_PORT"
 
 # 2. 미들웨어(PostgreSQL·Kafka·Redis·Elasticsearch·가짜 PG·ClickHouse)
 # 처음 기동하는 ClickHouse 는 초기화가 길어 상태 검사 한도를 넘길 수 있어 한 번 더 기다린다
@@ -58,23 +80,30 @@ ANALYTICS_CATALOG_SERVICE_TOKEN="$(python3 -c 'import json,sys; print(json.load(
   python3 "$INFRA_DIR/analytics/clickhouse/apply.py" --local --apply
 
 # 5. Backend 앱 6개. 로그는 local/.demo/<앱>.log
+CLICKHOUSE_API_PASSWORD="${CLICKHOUSE_API_PASSWORD:-changeme}"  # 예전 .env 에 없으면 Compose 와 같은 기본값
 export POSTGRES_PORT REDIS_PORT KAFKA_PORT POSTGRES_USER POSTGRES_PASSWORD CLICKHOUSE_API_PASSWORD
 export PAYMENT_PG_MOCK2_BASE_URL="http://localhost:${PG_MOCK2_PORT:-59081}" PAYMENT_PG_MOCK2_SECRET_KEY=local-mock-secret
 export CATALOG_RANKING_CRON='0 * * * * *'
-for app in "${APPS[@]}"; do
+for i in "${!APPS[@]}"; do
+  app="${APPS[$i]}"
   [ -f "$STATE/$app.pid" ] && kill -0 "$(cat "$STATE/$app.pid")" 2>/dev/null && continue
+  require_free_port "$app" "${PORTS[$i]}"  # 빌드하는 사이에 잡혔을 수 있어 띄우기 직전에 다시 본다
   nohup node scripts/local/auth-env.cjs exec "$app" --env build/local/msa-auth/env.json -- \
     java -jar "services/$app-service/build/libs/$app-service-0.0.1-SNAPSHOT.jar" --spring.profiles.active=local \
     > "$STATE/$app.log" 2>&1 &
   echo $! > "$STATE/$app.pid"
 done
 for i in "${!APPS[@]}"; do
-  printf '%s 기동 대기' "${APPS[$i]}"
+  app="${APPS[$i]}"; ready=
+  printf '%s 기동 대기' "$app"
   for _ in $(seq 1 90); do
-    [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORTS[$i]}/actuator/health")" != 000 ] && break
+    kill -0 "$(cat "$STATE/$app.pid")" 2>/dev/null || break
+    # /actuator/health 는 앱에 따라 인증이 필요해 떠 있어도 401·403 이다. 모든 앱이 공개하는 readiness 로 확인한다
+    [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORTS[$i]}/actuator/health/readiness")" = 200 ] && { ready=1; break; }
     printf '.'; sleep 2
   done
   echo
+  [ -n "$ready" ] || { echo "${app} 앱이 뜨지 않았습니다. 로그를 확인하세요: local/.demo/$app.log"; exit 1; }
 done
 
 # 6. 샘플 데이터(판매자 10곳·상품 42개·쿠폰·주문). 이미 있으면 늘지 않는다
@@ -84,6 +113,7 @@ python3 "$INFRA_DIR/local/sample/seed.py"
 cd "$FRONTEND_DIR"
 [ -d node_modules ] || npm ci
 if ! [ -f "$STATE/frontend.pid" ] || ! kill -0 "$(cat "$STATE/frontend.pid")" 2>/dev/null; then
+  require_free_port frontend "$FRONTEND_PORT"
   VITE_TRACKING_ENABLED=true VITE_PG_AUTH_DOUBLE_URL="http://127.0.0.1:${TOSS_MOCK_PORT:-59080}" \
     nohup npm run dev:api -- --host 127.0.0.1 --port "$FRONTEND_PORT" --strictPort > "$STATE/frontend.log" 2>&1 &
   echo $! > "$STATE/frontend.pid"
